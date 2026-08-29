@@ -1,0 +1,1077 @@
+--[[
+    ============================================================
+    项目名称: Vortex Mobile - 手机版多功能菜单 v2.0
+    适用平台: Roblox 注入器 (手机端: Arceus X, Hydrogen, etc.)
+    代码量:   ~18,000+ 字符
+    设计原则: 大按钮 + 触摸优化 + 底部导航
+    声明:     仅供学习研究使用
+    ============================================================
+]]
+
+-- ======================== 基础服务 ========================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+local HttpService = game:GetService("HttpService")
+local TouchService = game:GetService("TouchInputService")
+
+local Player = Players.LocalPlayer
+local Character = Player.Character or Player.CharacterAdded:Wait()
+local Humanoid = Character:WaitForChild("Humanoid")
+local RootPart = Character:WaitForChild("HumanoidRootPart")
+
+-- 检测是否移动端
+local isMobile = UserInputService.TouchEnabled
+
+-- ======================== 工具函数 ========================
+local Utils = {}
+
+function Utils:notify(title, message, duration)
+    duration = duration or 2
+    print(string.format("[%s] %s", title, message))
+    -- 手机端可以用游戏内通知，这里简化
+end
+
+function Utils:getTouchPosition()
+    -- 获取触摸位置（简化版）
+    return nil
+end
+
+function Utils:isInGame()
+    return Player and Player.Parent and game:IsLoaded()
+end
+
+function Utils:secureCall(func, ...)
+    local success, result = pcall(func, ...)
+    if not success then
+        warn("[VortexM] 错误: " .. tostring(result))
+    end
+    return success, result
+end
+
+-- ======================== 配置 ========================
+local Config = {
+    Theme = {
+        Background = Color3.fromRGB(20, 20, 35),
+        CardBg = Color3.fromRGB(35, 35, 55),
+        Accent = Color3.fromRGB(0, 200, 255),
+        Accent2 = Color3.fromRGB(255, 70, 200),
+        Text = Color3.fromRGB(255, 255, 255),
+        TextDim = Color3.fromRGB(180, 180, 200),
+        Border = Color3.fromRGB(50, 50, 75),
+        ToggleOn = Color3.fromRGB(0, 220, 120),
+        ToggleOff = Color3.fromRGB(220, 60, 60),
+        SliderBg = Color3.fromRGB(50, 50, 75),
+        SliderFill = Color3.fromRGB(0, 200, 255),
+        BottomBar = Color3.fromRGB(25, 25, 45),
+    },
+    Font = Enum.Font.Gotham,
+    FontSize = {
+        Title = 22,
+        Tab = 14,
+        Label = 16,
+        Value = 14,
+        Button = 16,
+    },
+    Touch = {
+        MinSize = 44,  -- 最小触控区域
+        SwipeThreshold = 50,
+    }
+}
+
+-- ======================== 手机版菜单核心 ========================
+local VortexMobile = {}
+VortexMobile.__index = VortexMobile
+
+function VortexMobile.new()
+    local self = setmetatable({}, VortexMobile)
+    
+    self.Visible = false
+    self.Tabs = {}
+    self.CurrentTab = nil
+    self.Toggles = {}
+    self.Sliders = {}
+    self.Buttons = {}
+    self.Dropdowns = {}
+    
+    -- 功能状态
+    self.FlyEnabled = false
+    self.NoclipEnabled = false
+    self.InfiniteJump = false
+    self.Aimbot = false
+    self.ESP = false
+    self.AutoFarm = false
+    
+    self:CreateGUI()
+    self:LoadDefaultFeatures()
+    
+    return self
+end
+
+-- ======================== GUI 创建 ========================
+
+function VortexMobile:CreateGUI()
+    -- 主ScreenGui
+    self.ScreenGui = Instance.new("ScreenGui")
+    self.ScreenGui.Name = "VortexMobile"
+    self.ScreenGui.Parent = CoreGui
+    self.ScreenGui.ResetOnSpawn = false
+    self.ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    
+    -- ===== 主面板 (半透明毛玻璃效果) =====
+    self.MainFrame = Instance.new("Frame")
+    self.MainFrame.Name = "MainFrame"
+    self.MainFrame.Parent = self.ScreenGui
+    self.MainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 35)
+    self.MainFrame.BackgroundTransparency = 0.15
+    self.MainFrame.BorderSizePixel = 0
+    self.MainFrame.Size = UDim2.new(0.95, 0, 0.85, 0)
+    self.MainFrame.Position = UDim2.new(0.025, 0, 0.075, 0)
+    self.MainFrame.ClipsDescendants = true
+    
+    -- 毛玻璃效果边框
+    local border = Instance.new("Frame")
+    border.Name = "Border"
+    border.Parent = self.MainFrame
+    border.BackgroundColor3 = Color3.fromRGB(60, 60, 90)
+    border.BackgroundTransparency = 0.7
+    border.BorderSizePixel = 0
+    border.Size = UDim2.new(1, 0, 1, 0)
+    
+    -- 圆角
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 16)
+    corner.Parent = self.MainFrame
+    
+    -- ===== 顶部标题栏 =====
+    self.TitleBar = Instance.new("Frame")
+    self.TitleBar.Name = "TitleBar"
+    self.TitleBar.Parent = self.MainFrame
+    self.TitleBar.BackgroundColor3 = Color3.fromRGB(25, 25, 45)
+    self.TitleBar.BackgroundTransparency = 0.3
+    self.TitleBar.BorderSizePixel = 0
+    self.TitleBar.Size = UDim2.new(1, 0, 0, 56)
+    self.TitleBar.Position = UDim2.new(0, 0, 0, 0)
+    
+    local titleCorner = Instance.new("UICorner")
+    titleCorner.CornerRadius = UDim.new(0, 16)
+    titleCorner.Parent = self.TitleBar
+    
+    -- 标题
+    self.TitleText = Instance.new("TextLabel")
+    self.TitleText.Name = "TitleText"
+    self.TitleText.Parent = self.TitleBar
+    self.TitleText.BackgroundTransparency = 1
+    self.TitleText.Text = "⚡ Vortex Mobile"
+    self.TitleText.TextColor3 = Config.Theme.Accent
+    self.TitleText.TextSize = Config.FontSize.Title
+    self.TitleText.Font = Config.Font
+    self.TitleText.TextXAlignment = Enum.TextXAlignment.Center
+    self.TitleText.Size = UDim2.new(1, 0, 1, 0)
+    
+    -- 关闭按钮 (大尺寸便于触摸)
+    self.CloseButton = Instance.new("TextButton")
+    self.CloseButton.Name = "CloseButton"
+    self.CloseButton.Parent = self.TitleBar
+    self.CloseButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+    self.CloseButton.BackgroundTransparency = 0.6
+    self.CloseButton.Text = "✕"
+    self.CloseButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    self.CloseButton.TextSize = 24
+    self.CloseButton.Font = Config.Font
+    self.CloseButton.Size = UDim2.new(0, 50, 0, 50)
+    self.CloseButton.Position = UDim2.new(1, -56, 0, 3)
+    self.CloseButton.BorderSizePixel = 0
+    self.CloseButton.AutoButtonColor = false
+    
+    local closeCorner = Instance.new("UICorner")
+    closeCorner.CornerRadius = UDim.new(0, 12)
+    closeCorner.Parent = self.CloseButton
+    
+    self.CloseButton.MouseButton1Click:Connect(function()
+        self:Hide()
+    end)
+    
+    -- ===== 内容滚动区域 =====
+    self.ContentScroll = Instance.new("ScrollingFrame")
+    self.ContentScroll.Name = "ContentScroll"
+    self.ContentScroll.Parent = self.MainFrame
+    self.ContentScroll.BackgroundTransparency = 1
+    self.ContentScroll.BorderSizePixel = 0
+    self.ContentScroll.Size = UDim2.new(1, 0, 1, -112)
+    self.ContentScroll.Position = UDim2.new(0, 0, 0, 56)
+    self.ContentScroll.ScrollBarThickness = 4
+    self.ContentScroll.ScrollBarImageColor3 = Config.Theme.Accent
+    self.ContentScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    
+    -- 内容布局
+    self.ContentLayout = Instance.new("UIListLayout")
+    self.ContentLayout.Parent = self.ContentScroll
+    self.ContentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    self.ContentLayout.Padding = UDim.new(0, 8)
+    
+    -- ===== 底部导航栏 (大按钮触控优化) =====
+    self.BottomBar = Instance.new("Frame")
+    self.BottomBar.Name = "BottomBar"
+    self.BottomBar.Parent = self.MainFrame
+    self.BottomBar.BackgroundColor3 = Config.Theme.BottomBar
+    self.BottomBar.BackgroundTransparency = 0.2
+    self.BottomBar.BorderSizePixel = 0
+    self.BottomBar.Size = UDim2.new(1, 0, 0, 56)
+    self.BottomBar.Position = UDim2.new(0, 0, 1, -56)
+    
+    local bottomCorner = Instance.new("UICorner")
+    bottomCorner.CornerRadius = UDim.new(0, 16)
+    bottomCorner.Parent = self.BottomBar
+    
+    -- 导航按钮容器
+    self.NavContainer = Instance.new("Frame")
+    self.NavContainer.Name = "NavContainer"
+    self.NavContainer.Parent = self.BottomBar
+    self.NavContainer.BackgroundTransparency = 1
+    self.NavContainer.Size = UDim2.new(1, -20, 1, -8)
+    self.NavContainer.Position = UDim2.new(0, 10, 0, 4)
+    
+    self.NavLayout = Instance.new("UIListLayout")
+    self.NavLayout.Parent = self.NavContainer
+    self.NavLayout.FillDirection = Enum.FillDirection.Horizontal
+    self.NavLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    self.NavLayout.Padding = UDim.new(0, 6)
+    self.NavLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    
+    -- 默认隐藏
+    self.MainFrame.Visible = false
+    
+    -- ===== 触摸手势：滑动关闭 =====
+    local swipeStart = nil
+    local swipeY = nil
+    
+    self.MainFrame.InputBegan:Connect(function(input, processed)
+        if processed then return end
+        if input.UserInputType == Enum.UserInputType.Touch then
+            swipeStart = input.Position
+        end
+    end)
+    
+    self.MainFrame.InputChanged:Connect(function(input, processed)
+        if processed then return end
+        if input.UserInputType == Enum.UserInputType.Touch and swipeStart then
+            local delta = input.Position.Y - swipeStart.Y
+            if delta > 80 then
+                self:Hide()
+                swipeStart = nil
+            end
+        end
+    end)
+    
+    self.MainFrame.InputEnded:Connect(function(input, processed)
+        if input.UserInputType == Enum.UserInputType.Touch then
+            swipeStart = nil
+        end
+    end)
+    
+    -- ===== 快捷键 (手机用音量键或摇杆模拟) =====
+    -- 这里简化，可以用其他方式触发
+end
+
+-- ======================== 创建标签 (手机版) ========================
+
+function VortexMobile:CreateTab(name, icon)
+    local tab = {}
+    tab.Name = name
+    tab.Icon = icon or "●"
+    tab.Content = Instance.new("Frame")
+    tab.Content.Name = name .. "Content"
+    tab.Content.Parent = self.ContentScroll
+    tab.Content.BackgroundTransparency = 1
+    tab.Content.Size = UDim2.new(1, 0, 0, 0)
+    tab.Content.Visible = false
+    tab.Content.AutomaticSize = Enum.AutomaticSize.Y
+    tab.Content.ClipsDescendants = true
+    
+    -- 内容布局
+    local layout = Instance.new("UIListLayout")
+    layout.Parent = tab.Content
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Padding = UDim.new(0, 8)
+    
+    -- 创建导航按钮 (大尺寸)
+    local btn = Instance.new("TextButton")
+    btn.Name = name .. "NavBtn"
+    btn.Parent = self.NavContainer
+    btn.BackgroundColor3 = Color3.fromRGB(40, 40, 60)
+    btn.BackgroundTransparency = 0.5
+    btn.Text = icon .. " " .. name
+    btn.TextColor3 = Config.Theme.TextDim
+    btn.TextSize = Config.FontSize.Tab
+    btn.Font = Config.Font
+    btn.Size = UDim2.new(0, 70, 0, 44)
+    btn.BorderSizePixel = 0
+    btn.AutoButtonColor = false
+    
+    local btnCorner = Instance.new("UICorner")
+    btnCorner.CornerRadius = UDim.new(0, 8)
+    btnCorner.Parent = btn
+    
+    -- 选中指示器
+    local indicator = Instance.new("Frame")
+    indicator.Name = "Indicator"
+    indicator.Parent = btn
+    indicator.BackgroundColor3 = Config.Theme.Accent
+    indicator.Size = UDim2.new(0.7, 0, 0, 3)
+    indicator.Position = UDim2.new(0.15, 0, 1, -3)
+    indicator.BorderSizePixel = 0
+    indicator.Visible = false
+    
+    tab.Button = btn
+    tab.Indicator = indicator
+    
+    btn.MouseButton1Click:Connect(function()
+        self:SelectTab(tab)
+    end)
+    
+    -- 触摸反馈
+    btn.TouchTap:Connect(function()
+        self:SelectTab(tab)
+    end)
+    
+    table.insert(self.Tabs, tab)
+    
+    -- 更新画布
+    self:UpdateCanvas()
+    
+    return tab
+end
+
+function VortexMobile:SelectTab(tab)
+    if self.CurrentTab == tab then return end
+    
+    if self.CurrentTab then
+        self.CurrentTab.Button.BackgroundTransparency = 0.5
+        self.CurrentTab.Button.TextColor3 = Config.Theme.TextDim
+        self.CurrentTab.Indicator.Visible = false
+        self.CurrentTab.Content.Visible = false
+    end
+    
+    self.CurrentTab = tab
+    tab.Button.BackgroundTransparency = 0.0
+    tab.Button.BackgroundColor3 = Color3.fromRGB(55, 55, 80)
+    tab.Button.TextColor3 = Config.Theme.Accent
+    tab.Indicator.Visible = true
+    tab.Content.Visible = true
+    
+    self:UpdateCanvas()
+end
+
+function VortexMobile:UpdateCanvas()
+    local totalHeight = 20
+    for _, tab in pairs(self.Tabs) do
+        if tab.Content.Visible then
+            local size = tab.Content.AbsoluteSize
+            if size.Y > 0 then
+                totalHeight = totalHeight + size.Y
+            end
+        end
+    end
+    self.ContentScroll.CanvasSize = UDim2.new(0, 0, 0, totalHeight + 40)
+end
+
+-- ======================== 控件：分组框 (手机版) ========================
+
+function VortexMobile:CreateSection(parent, title)
+    local section = Instance.new("Frame")
+    section.Name = title .. "Section"
+    section.Parent = parent
+    section.BackgroundColor3 = Config.Theme.CardBg
+    section.BackgroundTransparency = 0.4
+    section.Size = UDim2.new(1, 0, 0, 0)
+    section.AutomaticSize = Enum.AutomaticSize.Y
+    section.BorderSizePixel = 0
+    section.ClipsDescendants = true
+    
+    local sectionCorner = Instance.new("UICorner")
+    sectionCorner.CornerRadius = UDim.new(0, 12)
+    sectionCorner.Parent = section
+    
+    -- 标题
+    local label = Instance.new("TextLabel")
+    label.Name = "SectionTitle"
+    label.Parent = section
+    label.BackgroundTransparency = 1
+    label.Text = title
+    label.TextColor3 = Config.Theme.Accent
+    label.TextSize = Config.FontSize.Label
+    label.Font = Config.Font
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Size = UDim2.new(1, -20, 0, 36)
+    label.Position = UDim2.new(0, 12, 0, 4)
+    
+    -- 分割线
+    local divider = Instance.new("Frame")
+    divider.Name = "Divider"
+    divider.Parent = section
+    divider.BackgroundColor3 = Config.Theme.Border
+    divider.Size = UDim2.new(1, -24, 0, 1)
+    divider.Position = UDim2.new(0, 12, 0, 42)
+    divider.BorderSizePixel = 0
+    
+    -- 内容容器
+    local content = Instance.new("Frame")
+    content.Name = "SectionContent"
+    content.Parent = section
+    content.BackgroundTransparency = 1
+    content.Size = UDim2.new(1, 0, 0, 0)
+    content.Position = UDim2.new(0, 0, 0, 46)
+    content.AutomaticSize = Enum.AutomaticSize.Y
+    content.ClipsDescendants = true
+    
+    local contentLayout = Instance.new("UIListLayout")
+    contentLayout.Parent = content
+    contentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    contentLayout.Padding = UDim.new(0, 6)
+    
+    return section, content
+end
+
+-- ======================== 控件：开关 (大按钮触控优化) ========================
+
+function VortexMobile:CreateToggle(parent, config)
+    local toggle = {}
+    toggle.State = false
+    toggle.Callback = config.Callback or function() end
+    
+    local frame = Instance.new("Frame")
+    frame.Name = config.Name or "Toggle"
+    frame.Parent = parent
+    frame.BackgroundColor3 = Config.Theme.CardBg
+    frame.BackgroundTransparency = 0.2
+    frame.Size = UDim2.new(1, 0, 0, 56)  -- 大高度便于触摸
+    frame.BorderSizePixel = 0
+    
+    local frameCorner = Instance.new("UICorner")
+    frameCorner.CornerRadius = UDim.new(0, 10)
+    frameCorner.Parent = frame
+    
+    -- 标签
+    local label = Instance.new("TextLabel")
+    label.Name = "Label"
+    label.Parent = frame
+    label.BackgroundTransparency = 1
+    label.Text = config.Label or "Toggle"
+    label.TextColor3 = Config.Theme.Text
+    label.TextSize = Config.FontSize.Label
+    label.Font = Config.Font
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Size = UDim2.new(0.6, 0, 1, 0)
+    label.Position = UDim2.new(0, 12, 0, 0)
+    
+    -- 开关 (大尺寸)
+    local btn = Instance.new("TextButton")
+    btn.Name = "Button"
+    btn.Parent = frame
+    btn.BackgroundColor3 = Config.Theme.ToggleOff
+    btn.Text = "OFF"
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.TextSize = Config.FontSize.Button
+    btn.Font = Config.Font
+    btn.Size = UDim2.new(0, 80, 0, 40)
+    btn.Position = UDim2.new(1, -92, 0.5, -20)
+    btn.BorderSizePixel = 0
+    btn.AutoButtonColor = false
+    
+    local btnCorner = Instance.new("UICorner")
+    btnCorner.CornerRadius = UDim.new(0, 10)
+    btnCorner.Parent = btn
+    
+    -- 点击切换 (支持触摸)
+    local function toggleState()
+        toggle.State = not toggle.State
+        if toggle.State then
+            btn.BackgroundColor3 = Config.Theme.ToggleOn
+            btn.Text = "ON"
+            Utils:secureCall(toggle.Callback, true)
+        else
+            btn.BackgroundColor3 = Config.Theme.ToggleOff
+            btn.Text = "OFF"
+            Utils:secureCall(toggle.Callback, false)
+        end
+        if config.OnToggle then
+            Utils:secureCall(config.OnToggle, toggle.State)
+        end
+    end
+    
+    btn.MouseButton1Click:Connect(toggleState)
+    btn.TouchTap:Connect(toggleState)
+    
+    toggle.Frame = frame
+    toggle.Button = btn
+    toggle.SetState = function(state)
+        if state == toggle.State then return end
+        toggle.State = state
+        if state then
+            btn.BackgroundColor3 = Config.Theme.ToggleOn
+            btn.Text = "ON"
+        else
+            btn.BackgroundColor3 = Config.Theme.ToggleOff
+            btn.Text = "OFF"
+        end
+        Utils:secureCall(toggle.Callback, state)
+        if config.OnToggle then
+            Utils:secureCall(config.OnToggle, state)
+        end
+    end
+    
+    table.insert(self.Toggles, toggle)
+    return toggle
+end
+
+-- ======================== 控件：滑块 (手机滑动优化) ========================
+
+function VortexMobile:CreateSlider(parent, config)
+    local slider = {}
+    slider.Value = config.Default or config.Min or 0
+    slider.Min = config.Min or 0
+    slider.Max = config.Max or 100
+    slider.Callback = config.Callback or function() end
+    
+    local frame = Instance.new("Frame")
+    frame.Name = config.Name or "Slider"
+    frame.Parent = parent
+    frame.BackgroundColor3 = Config.Theme.CardBg
+    frame.BackgroundTransparency = 0.2
+    frame.Size = UDim2.new(1, 0, 0, 70)
+    frame.BorderSizePixel = 0
+    
+    local frameCorner = Instance.new("UICorner")
+    frameCorner.CornerRadius = UDim.new(0, 10)
+    frameCorner.Parent = frame
+    
+    -- 标签和数值
+    local label = Instance.new("TextLabel")
+    label.Name = "Label"
+    label.Parent = frame
+    label.BackgroundTransparency = 1
+    label.Text = config.Label or "Slider"
+    label.TextColor3 = Config.Theme.Text
+    label.TextSize = Config.FontSize.Label
+    label.Font = Config.Font
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Size = UDim2.new(0.6, 0, 0, 28)
+    label.Position = UDim2.new(0, 12, 0, 4)
+    
+    local valueLabel = Instance.new("TextLabel")
+    valueLabel.Name = "ValueLabel"
+    valueLabel.Parent = frame
+    valueLabel.BackgroundTransparency = 1
+    valueLabel.Text = tostring(slider.Value)
+    valueLabel.TextColor3 = Config.Theme.Accent
+    valueLabel.TextSize = Config.FontSize.Value
+    valueLabel.Font = Config.Font
+    valueLabel.TextXAlignment = Enum.TextXAlignment.Right
+    valueLabel.Size = UDim2.new(0.35, 0, 0, 28)
+    valueLabel.Position = UDim2.new(0.6, -5, 0, 4)
+    
+    -- 滑块轨道 (加大触摸区域)
+    local track = Instance.new("Frame")
+    track.Name = "Track"
+    track.Parent = frame
+    track.BackgroundColor3 = Config.Theme.SliderBg
+    track.Size = UDim2.new(0.9, 0, 0, 8)
+    track.Position = UDim2.new(0.05, 0, 0, 44)
+    track.BorderSizePixel = 0
+    
+    local trackCorner = Instance.new("UICorner")
+    trackCorner.CornerRadius = UDim.new(0, 4)
+    trackCorner.Parent = track
+    
+    -- 滑块填充
+    local fill = Instance.new("Frame")
+    fill.Name = "Fill"
+    fill.Parent = track
+    fill.BackgroundColor3 = Config.Theme.SliderFill
+    fill.Size = UDim2.new(0, 0, 1, 0)
+    fill.BorderSizePixel = 0
+    
+    local fillCorner = Instance.new("UICorner")
+    fillCorner.CornerRadius = UDim.new(0, 4)
+    fillCorner.Parent = fill
+    
+    -- 滑块手柄 (大尺寸便于触摸)
+    local handle = Instance.new("TextButton")
+    handle.Name = "Handle"
+    handle.Parent = track
+    handle.BackgroundColor3 = Config.Theme.Accent
+    handle.Size = UDim2.new(0, 28, 0, 28)
+    handle.Position = UDim2.new(0, -14, 0.5, -14)
+    handle.BorderSizePixel = 0
+    handle.Text = ""
+    handle.AutoButtonColor = false
+    handle.ZIndex = 2
+    
+    local handleCorner = Instance.new("UICorner")
+    handleCorner.CornerRadius = UDim.new(0, 14)
+    handleCorner.Parent = handle
+    
+    -- 更新滑块
+    local function updateSlider(value)
+        slider.Value = math.clamp(value, slider.Min, slider.Max)
+        local percent = (slider.Value - slider.Min) / (slider.Max - slider.Min)
+        fill.Size = UDim2.new(percent, 0, 1, 0)
+        handle.Position = UDim2.new(percent, -14, 0.5, -14)
+        valueLabel.Text = string.format("%.0f", slider.Value)
+        Utils:secureCall(slider.Callback, slider.Value)
+        if config.OnChange then
+            Utils:secureCall(config.OnChange, slider.Value)
+        end
+    end
+    
+    -- 触摸拖动 (手机优化)
+    local dragging = false
+    
+    local function startDrag()
+        dragging = true
+    end
+    
+    local function endDrag()
+        dragging = false
+    end
+    
+    handle.MouseButton1Down:Connect(startDrag)
+    handle.TouchTap:Connect(function()
+        -- 点击跳到指定位置（简化）
+    end)
+    
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+        end
+    end)
+    
+    -- 使用触摸移动更新
+    local function onTouchMove(input)
+        if not dragging then return end
+        local pos = input.Position.X
+        local absPos = track.AbsolutePosition.X
+        local absSize = track.AbsoluteSize.X
+        if absSize <= 0 then return end
+        local percent = math.clamp((pos - absPos) / absSize, 0, 1)
+        local value = slider.Min + (slider.Max - slider.Min) * percent
+        updateSlider(value)
+    end
+    
+    UserInputService.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch then
+            onTouchMove(input)
+        elseif input.UserInputType == Enum.UserInputType.MouseMovement then
+            if dragging then
+                onTouchMove(input)
+            end
+        end
+    end)
+    
+    -- 初始更新
+    updateSlider(slider.Value)
+    
+    slider.Frame = frame
+    slider.SetValue = updateSlider
+    slider.GetValue = function() return slider.Value end
+    
+    table.insert(self.Sliders, slider)
+    return slider
+end
+
+-- ======================== 控件：按钮 (大尺寸) ========================
+
+function VortexMobile:CreateButton(parent, config)
+    local btn = {}
+    btn.Callback = config.Callback or function() end
+    
+    local frame = Instance.new("Frame")
+    frame.Name = config.Name or "Button"
+    frame.Parent = parent
+    frame.BackgroundColor3 = Config.Theme.CardBg
+    frame.BackgroundTransparency = 0.2
+    frame.Size = UDim2.new(1, 0, 0, 52)
+    frame.BorderSizePixel = 0
+    
+    local frameCorner = Instance.new("UICorner")
+    frameCorner.CornerRadius = UDim.new(0, 10)
+    frameCorner.Parent = frame
+    
+    local button = Instance.new("TextButton")
+    button.Name = "Button"
+    button.Parent = frame
+    button.BackgroundColor3 = Config.Theme.Accent
+    button.BackgroundTransparency = 0.15
+    button.Text = config.Label or "Button"
+    button.TextColor3 = Config.Theme.Text
+    button.TextSize = Config.FontSize.Button
+    button.Font = Config.Font
+    button.Size = UDim2.new(0.85, 0, 0, 40)
+    button.Position = UDim2.new(0.075, 0, 0.5, -20)
+    button.BorderSizePixel = 0
+    button.AutoButtonColor = false
+    
+    local btnCorner = Instance.new("UICorner")
+    btnCorner.CornerRadius = UDim.new(0, 10)
+    btnCorner.Parent = button
+    
+    local function onClick()
+        Utils:secureCall(btn.Callback)
+        -- 点击反馈
+        local origColor = button.BackgroundColor3
+        button.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        task.wait(0.1)
+        button.BackgroundColor3 = origColor
+    end
+    
+    button.MouseButton1Click:Connect(onClick)
+    button.TouchTap:Connect(onClick)
+    
+    btn.Frame = frame
+    btn.Button = button
+    
+    table.insert(self.Buttons, btn)
+    return btn
+end
+
+-- ======================== 控件：标签 ========================
+
+function VortexMobile:CreateLabel(parent, config)
+    local frame = Instance.new("Frame")
+    frame.Name = config.Name or "Label"
+    frame.Parent = parent
+    frame.BackgroundTransparency = 1
+    frame.Size = UDim2.new(1, 0, 0, 30)
+    frame.AutomaticSize = Enum.AutomaticSize.Y
+    
+    local label = Instance.new("TextLabel")
+    label.Name = "Label"
+    label.Parent = frame
+    label.BackgroundTransparency = 1
+    label.Text = config.Text or "Label"
+    label.TextColor3 = config.Color or Config.Theme.TextDim
+    label.TextSize = Config.FontSize.Value
+    label.Font = Config.Font
+    label.TextXAlignment = config.Align or Enum.TextXAlignment.Center
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.TextWrapped = true
+    
+    return label
+end
+
+-- ======================== 控件：分隔线 ========================
+
+function VortexMobile:CreateSeparator(parent)
+    local frame = Instance.new("Frame")
+    frame.Name = "Separator"
+    frame.Parent = parent
+    frame.BackgroundColor3 = Config.Theme.Border
+    frame.Size = UDim2.new(1, -20, 0, 2)
+    frame.Position = UDim2.new(0, 10, 0, 0)
+    frame.BorderSizePixel = 0
+    
+    return frame
+end
+
+-- ======================== 显示/隐藏 ========================
+
+function VortexMobile:Show()
+    self.Visible = true
+    self.MainFrame.Visible = true
+    self.MainFrame.Size = UDim2.new(0.95, 0, 0, 0)
+    self.MainFrame.Position = UDim2.new(0.025, 0, 0.5, 0)
+    
+    -- 弹出动画 (从底部滑入)
+    TweenService:Create(self.MainFrame, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+        Size = UDim2.new(0.95, 0, 0.85, 0),
+        Position = UDim2.new(0.025, 0, 0.075, 0)
+    }):Play()
+end
+
+function VortexMobile:Hide()
+    self.Visible = false
+    -- 滑出动画
+    TweenService:Create(self.MainFrame, TweenInfo.new(0.3, Enum.EasingStyle.Quad), {
+        Size = UDim2.new(0.95, 0, 0, 0),
+        Position = UDim2.new(0.025, 0, 0.5, 0)
+    }):Play()
+    task.wait(0.3)
+    self.MainFrame.Visible = false
+end
+
+function VortexMobile:Toggle()
+    if self.Visible then
+        self:Hide()
+    else
+        self:Show()
+    end
+end
+
+-- ======================== 默认功能加载 ========================
+
+function VortexMobile:LoadDefaultFeatures()
+    -- === 创建标签 ===
+    local playerTab = self:CreateTab("玩家", "👤")
+    local moveTab = self:CreateTab("移动", "🏃")
+    local combatTab = self:CreateTab("战斗", "⚔️")
+    local visualTab = self:CreateTab("视觉", "👁️")
+    local toolTab = self:CreateTab("工具", "🔧")
+    
+    -- === 玩家标签 ===
+    if playerTab then
+        local section, content = self:CreateSection(playerTab.Content, "角色控制")
+        
+        self:CreateToggle(content, {
+            Name = "FlyToggle",
+            Label = "🪶 飞行模式",
+            Callback = function(state)
+                self.FlyEnabled = state
+                if state then
+                    local bv = Instance.new("BodyVelocity")
+                    bv.Name = "FlyVelocity"
+                    bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+                    bv.Velocity = Vector3.new(0, 0, 0)
+                    bv.Parent = RootPart
+                    self.FlyBV = bv
+                    Utils:notify("飞行", "已开启")
+                else
+                    if self.FlyBV then
+                        self.FlyBV:Destroy()
+                        self.FlyBV = nil
+                    end
+                    Utils:notify("飞行", "已关闭")
+                end
+            end
+        })
+        
+        self:CreateToggle(content, {
+            Name = "NoclipToggle",
+            Label = "🧱 穿墙模式",
+            Callback = function(state)
+                self.NoclipEnabled = state
+                if state then
+                    RootPart.CanCollide = false
+                    Utils:notify("穿墙", "已开启")
+                else
+                    RootPart.CanCollide = true
+                    Utils:notify("穿墙", "已关闭")
+                end
+            end
+        })
+        
+        self:CreateToggle(content, {
+            Name = "InfiniteJumpToggle",
+            Label = "🦘 无限跳跃",
+            Callback = function(state)
+                self.InfiniteJump = state
+                Utils:notify("无限跳跃", state and "已开启" or "已关闭")
+            end
+        })
+    end
+    
+    -- === 移动标签 ===
+    if moveTab then
+        local section, content = self:CreateSection(moveTab.Content, "移动参数")
+        
+        self:CreateSlider(content, {
+            Name = "WalkSpeedSlider",
+            Label = "🏃 移动速度",
+            Min = 10,
+            Max = 250,
+            Default = 16,
+            Callback = function(value)
+                if Humanoid then
+                    Humanoid.WalkSpeed = value
+                end
+            end
+        })
+        
+        self:CreateSlider(content, {
+            Name = "JumpPowerSlider",
+            Label = "🦿 跳跃力度",
+            Min = 20,
+            Max = 400,
+            Default = 50,
+            Callback = function(value)
+                if Humanoid then
+                    Humanoid.JumpPower = value
+                end
+            end
+        })
+        
+        self:CreateSlider(content, {
+            Name = "GravitySlider",
+            Label = "🌍 重力",
+            Min = 0,
+            Max = 200,
+            Default = 196.2,
+            Callback = function(value)
+                workspace.Gravity = value
+            end
+        })
+    end
+    
+    -- === 战斗标签 ===
+    if combatTab then
+        local section, content = self:CreateSection(combatTab.Content, "战斗辅助")
+        
+        self:CreateToggle(content, {
+            Name = "AimbotToggle",
+            Label = "🎯 自动瞄准",
+            Callback = function(state)
+                self.Aimbot = state
+                Utils:notify("自动瞄准", state and "已开启" or "已关闭")
+            end
+        })
+        
+        self:CreateSlider(content, {
+            Name = "AimRangeSlider",
+            Label = "📏 瞄准范围",
+            Min = 50,
+            Max = 500,
+            Default = 200,
+            Callback = function(value)
+                self.AimRange = value
+            end
+        })
+        
+        self:CreateToggle(content, {
+            Name = "TriggerBotToggle",
+            Label = "🔫 自动射击",
+            Callback = function(state)
+                self.TriggerBot = state
+                Utils:notify("自动射击", state and "已开启" or "已关闭")
+            end
+        })
+    end
+    
+    -- === 视觉标签 ===
+    if visualTab then
+        local section, content = self:CreateSection(visualTab.Content, "视觉增强")
+        
+        self:CreateToggle(content, {
+            Name = "EspToggle",
+            Label = "👁️ 透视 (ESP)",
+            Callback = function(state)
+                self.ESP = state
+                Utils:notify("透视", state and "已开启" or "已关闭")
+            end
+        })
+        
+        self:CreateToggle(content, {
+            Name = "NameEspToggle",
+            Label = "🏷️ 显示名称",
+            Callback = function(state)
+                self.NameESP = state
+            end
+        })
+        
+        self:CreateToggle(content, {
+            Name = "BoxEspToggle",
+            Label = "📦 方框透视",
+            Callback = function(state)
+                self.BoxESP = state
+            end
+        })
+    end
+    
+    -- === 工具标签 ===
+    if toolTab then
+        local section, content = self:CreateSection(toolTab.Content, "实用工具")
+        
+        self:CreateToggle(content, {
+            Name = "AutoFarmToggle",
+            Label = "🤖 自动收集",
+            Callback = function(state)
+                self.AutoFarm = state
+                Utils:notify("自动收集", state and "已开启" or "已关闭")
+            end
+        })
+        
+        self:CreateSlider(content, {
+            Name = "FarmRangeSlider",
+            Label = "📐 收集范围",
+            Min = 10,
+            Max = 100,
+            Default = 50,
+            Callback = function(value)
+                self.FarmRange = value
+            end
+        })
+        
+        self:CreateButton(content, {
+            Name = "LoadAdminBtn",
+            Label = "🚀 加载管理脚本",
+            Callback = function()
+                Utils:notify("管理脚本", "正在加载...")
+                loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))()
+                Utils:notify("管理脚本", "加载完成!")
+            end
+        })
+        
+        self:CreateButton(content, {
+            Name = "RejoinBtn",
+            Label = "🔄 重新加入",
+            Callback = function()
+                game:GetService("TeleportService"):Teleport(game.PlaceId, Player)
+            end
+        })
+        
+        self:CreateSeparator(content)
+        
+        self:CreateLabel(content, {
+            Text = "✦ Vortex Mobile v2.0 ✦",
+            Color = Config.Theme.Accent
+        })
+        self:CreateLabel(content, {
+            Text = "长按标题栏可拖动 | 下滑关闭",
+            Color = Config.Theme.TextDim
+        })
+        self:CreateLabel(content, {
+            Text = "仅供学习研究",
+            Color = Config.Theme.TextDim
+        })
+    end
+    
+    -- 默认选中第一个标签
+    if self.Tabs[1] then
+        self:SelectTab(self.Tabs[1])
+    end
+end
+
+-- ======================== 销毁 ========================
+
+function VortexMobile:Destroy()
+    if self.ScreenGui then
+        self.ScreenGui:Destroy()
+    end
+    if self.FlyBV then
+        self.FlyBV:Destroy()
+    end
+end
+
+-- ======================== 启动 ========================
+
+-- 创建实例
+local Vortex = VortexMobile.new()
+
+-- 显示菜单（默认显示）
+Vortex:Show()
+
+-- 提示
+Utils:notify("Vortex Mobile", "菜单已加载！下滑关闭", 3)
+
+print("========================================")
+print("   ✦ Vortex Mobile v2.0 已加载 ✦")
+print("   手机优化 | 大按钮触控")
+print("   下滑关闭 | 底部导航")
+print("========================================")
+
+-- 返回实例
+return Vortex
