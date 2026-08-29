@@ -17,7 +17,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 -- 配置区
 --==================================================
 
-local SCRIPT_NAME = "夜脚本"
+local SCRIPT_NAME = "Gi脚本"
 local ICON_ID = "rbxassetid://114890258053806"
 local LOAD_TIME = 6.8
 
