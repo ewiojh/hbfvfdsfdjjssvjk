@@ -565,30 +565,34 @@ local Tabs = {
 }
 
 --==================================================
--- 通用标签
+-- 通用标签 (全部功能)
 --==================================================
-local Main = Tabs.Main
+local General = Tabs.Main
 
-Main:Section({ Title = "📋 信息" })
-Main:Label("用户名：" .. player.Name)
-Main:Label("昵称：" .. player.DisplayName)
-Main:Label("UserId：" .. player.UserId)
-Main:Label("账号年龄：" .. player.AccountAge)
-local serverNameLabel = Main:Label("服务器名称：加载中...")
+-- 信息
+General:Section({ Title = "📋 信息" })
+General:Label("用户名：" .. player.Name)
+General:Label("昵称：" .. player.DisplayName)
+General:Label("UserId：" .. player.UserId)
+General:Label("账号年龄：" .. player.AccountAge)
+
+local serverNameLabel = General:Label("服务器名称：加载中...")
 task.spawn(function()
     local success, result = pcall(function()
         return MarketplaceService:GetProductInfo(game.PlaceId).Name
     end)
     serverNameLabel.Text = "服务器名称：" .. (success and result or "获取失败")
 end)
-local playerCountLabel = Main:Label("当前玩家数：0")
+
+local playerCountLabel = General:Label("当前玩家数：0")
 task.spawn(function()
     while true do
         playerCountLabel.Text = "当前玩家数：" .. #Players:GetPlayers()
         task.wait(1)
     end
 end)
-local runtimeLabel = Main:Label("运行时间：0秒")
+
+local runtimeLabel = General:Label("运行时间：0秒")
 local startTime2 = os.clock()
 task.spawn(function()
     while true do
@@ -597,8 +601,9 @@ task.spawn(function()
     end
 end)
 
-Main:Section({ Title = "✈️ 飞行" })
-Main:Button({ Title = "打开飞行面板", Callback = function()
+-- 飞行
+General:Section({ Title = "✈️ 飞行" })
+General:Button({ Title = "打开飞行面板", Callback = function()
     if _G.FlyGUIActive then
         Notify("提示", "飞行面板已打开", 2)
         return
@@ -1026,11 +1031,14 @@ Main:Button({ Title = "打开飞行面板", Callback = function()
     Notify("飞行", "飞行面板已打开", 2)
 end })
 
-Main:Section({ Title = "🚶 TPWalk" })
+-- TPWalk
+General:Section({ Title = "🚶 TPWalk 高级绕过" })
+
 local TPWalkEnabled = false
 local TPWalkSpeed = 16
 local TPWalkConnection = nil
 local origWalkSpeed = 16
+
 local function AdvancedTPWalk()
     if TPWalkConnection then TPWalkConnection:Disconnect() end
     local char = player.Character
@@ -1066,9 +1074,12 @@ local function AdvancedTPWalk()
         end
     end)
 end
-Main:Toggle({ Title = "开启 TPWalk 高级绕过", Default = false, Callback = function(v)
+
+General:Toggle({ Title = "开启 TPWalk", Default = false, Callback = function(v)
     TPWalkEnabled = v
-    if v then AdvancedTPWalk() else
+    if v then
+        AdvancedTPWalk()
+    else
         if TPWalkConnection then TPWalkConnection:Disconnect() end
         local char = player.Character
         if char then
@@ -1077,17 +1088,31 @@ Main:Toggle({ Title = "开启 TPWalk 高级绕过", Default = false, Callback = 
         end
     end
 end })
-Main:Slider({ Title = "TP 速度", Step = 1, Value = { Min = 1, Max = 100, Default = 16 }, Callback = function(v) TPWalkSpeed = tonumber(v) or 16 end })
 
-Main:Section({ Title = "🎮 玩家设置" })
-Main:Slider({ Title = "移动速度", Step = 1, Value = { Min = 0, Max = 500, Default = 16 }, Callback = function(v)
+General:Slider({ Title = "TP 速度", Step = 1, Value = { Min = 1, Max = 100, Default = 16 }, Callback = function(v)
+    TPWalkSpeed = tonumber(v) or 16
+end })
+
+-- 玩家设置
+General:Section({ Title = "🎮 玩家设置" })
+
+General:Slider({ Title = "移动速度", Step = 1, Value = { Min = 0, Max = 500, Default = 16 }, Callback = function(v)
     local char = player.Character
     if char then
         local hum = char:FindFirstChildOfClass("Humanoid")
         if hum then hum.WalkSpeed = v end
     end
 end })
-Main:Toggle({ Title = "无限跳跃", Default = false, Callback = function(v)
+
+General:Slider({ Title = "跳跃高度", Step = 1, Value = { Min = 0, Max = 200, Default = 50 }, Callback = function(v)
+    local char = player.Character
+    if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then hum.JumpPower = v end
+    end
+end })
+
+General:Toggle({ Title = "无限跳跃", Default = false, Callback = function(v)
     _G.InfiniteJump = v
     if not v then
         local char = player.Character
@@ -1097,26 +1122,12 @@ Main:Toggle({ Title = "无限跳跃", Default = false, Callback = function(v)
         end
     end
 end })
-UserInputService.JumpRequest:Connect(function()
-    if _G.InfiniteJump then
-        local char = player.Character
-        if char then
-            local hum = char:FindFirstChildOfClass("Humanoid")
-            if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
-        end
-    end
-end)
-Main:Slider({ Title = "跳跃高度", Step = 1, Value = { Min = 0, Max = 200, Default = 0 }, Callback = function(v)
-    local char = player.Character
-    if char then
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if hum then hum.JumpPower = v end
-    end
-end })
-Main:Slider({ Title = "视野范围", Step = 1, Value = { Min = 1, Max = 120, Default = 70 }, Callback = function(v)
+
+General:Slider({ Title = "视野范围", Step = 1, Value = { Min = 1, Max = 120, Default = 70 }, Callback = function(v)
     Camera.FieldOfView = v
 end })
-Main:Toggle({ Title = "无坠落伤害", Default = false, Callback = function(v)
+
+General:Toggle({ Title = "无坠落伤害", Default = false, Callback = function(v)
     _G.NoFallDamage = v
     local char = player.Character
     if char then
@@ -1124,13 +1135,51 @@ Main:Toggle({ Title = "无坠落伤害", Default = false, Callback = function(v)
         if hum then hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, not v) end
     end
 end })
-Main:Slider({ Title = "重力", Step = 1, Value = { Min = 0, Max = 500, Default = 196.2 }, Callback = function(v)
+
+General:Slider({ Title = "重力", Step = 1, Value = { Min = 0, Max = 500, Default = 196.2 }, Callback = function(v)
     workspace.Gravity = v
 end })
 
---==================================================
+-- 秒互动
+General:Section({ Title = "⚡ 秒互动" })
+local instantInteractEnabled = false
+local interactConnection = nil
+
+local function startInstantInteract()
+    if interactConnection then interactConnection:Disconnect() end
+    interactConnection = RunService.Heartbeat:Connect(function()
+        if not instantInteractEnabled then return end
+        for _, prompt in ipairs(workspace:GetDescendants()) do
+            if prompt:IsA("ProximityPrompt") then
+                local char = player.Character
+                if char then
+                    local hrp = char:FindFirstChild("HumanoidRootPart")
+                    if hrp and (hrp.Position - prompt.Parent.Position).Magnitude < 20 then
+                        pcall(function()
+                            prompt:InputHoldBegin()
+                            task.wait(0.05)
+                            prompt:InputHoldEnd()
+                        end)
+                    end
+                end
+            end
+        end
+    end)
+end
+
+General:Toggle({ Title = "开启秒互动", Default = false, Callback = function(v)
+    instantInteractEnabled = v
+    if v then
+        startInstantInteract()
+    elseif interactConnection then
+        interactConnection:Disconnect()
+        interactConnection = nil
+    end
+end })
+
+-- ============================================================
 -- 玩家标签
---==================================================
+-- ============================================================
 local PlayersTab = Tabs.Players
 
 PlayersTab:Section({ Title = "👥 玩家传送" })
@@ -1169,7 +1218,6 @@ PlayersTab:Button({ Title = "传送到玩家背后", Callback = function()
     end
 end })
 
--- 持续跟随
 local followConnection = nil
 local followEnabled = false
 PlayersTab:Toggle({ Title = "持续跟随玩家", Default = false, Callback = function(v)
@@ -1278,6 +1326,210 @@ Tools:Toggle({ Title = "去雾", Default = false, Callback = function(v)
 end })
 Tools:Toggle({ Title = "无阴影", Default = false, Callback = function(v)
     Lighting.GlobalShadows = not v
+end })
+
+-- ============================================================
+-- 自瞄功能 (放在自瞄标签)
+-- ============================================================
+local Aimbot = Tabs.Aim
+
+local aimbotConfig = {
+    Enabled = false,
+    FovPosition = "准星",
+    LockMethod = "相机",
+    AimPart = "Head",
+    TeamCheck = false,
+    WallCheck = false,
+    AliveCheck = false,
+    MaxDistance = 400,
+    Smoothness = 0.6,
+    Prediction = 0.15,
+    Targets = {Players = true, NPCs = false},
+    FacingWhenAimbot = false,
+    ShowFOV = false
+}
+
+local function getTargets(includePlayers, includeNPCs, teamCheck)
+    local targets = {}
+    if includePlayers then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= player then
+                local char = p.Character
+                if char and char:FindFirstChild("HumanoidRootPart") then
+                    table.insert(targets, char)
+                end
+            end
+        end
+    end
+    if includeNPCs then
+        for _, model in ipairs(workspace:GetChildren()) do
+            if model:IsA("Model") and model:FindFirstChild("Humanoid") and not Players:GetPlayerFromCharacter(model) then
+                table.insert(targets, model)
+            end
+        end
+    end
+    return targets
+end
+
+local function checkWall(targetPart, ignoreList)
+    if not aimbotConfig.WallCheck then return true end
+    local origin = Camera.CFrame.Position
+    local params = RaycastParams.new()
+    params.FilterDescendantsInstances = ignoreList or {}
+    params.FilterType = Enum.RaycastFilterType.Blacklist
+    local result = workspace:Raycast(origin, (targetPart.Position - origin).Unit * (targetPart.Position - origin).Magnitude, params)
+    return result == nil
+end
+
+local currentTarget = nil
+local function findBestTarget()
+    local closestDistance = math.huge
+    local targets = getTargets(aimbotConfig.Targets.Players, aimbotConfig.Targets.NPCs, aimbotConfig.TeamCheck)
+    local fovPos = aimbotConfig.FovPosition == "准星" and Camera.ViewportSize / 2 or UserInputService:GetMouseLocation()
+    
+    for _, target in ipairs(targets) do
+        local aimPart = target:FindFirstChild(aimbotConfig.AimPart)
+        if aimPart then
+            local dist = (player.Character and player.Character:FindFirstChild("HumanoidRootPart") and 
+                         (player.Character.HumanoidRootPart.Position - aimPart.Position).Magnitude) or math.huge
+            if dist <= aimbotConfig.MaxDistance then
+                local screenPos, onScreen = Camera:WorldToViewportPoint(aimPart.Position)
+                if onScreen then
+                    local fovDist = (fovPos - Vector2.new(screenPos.X, screenPos.Y)).Magnitude
+                    if fovDist <= aimbotConfig.MaxDistance and fovDist < closestDistance then
+                        if checkWall(aimPart, {player.Character, target}) then
+                            closestDistance = fovDist
+                            currentTarget = aimPart
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return currentTarget
+end
+
+local function applyAimbot(target)
+    if not target then return end
+    if aimbotConfig.LockMethod == "相机" then
+        local lookAt = CFrame.lookAt(Camera.CFrame.Position, target.Position + target.Velocity * aimbotConfig.Prediction)
+        if aimbotConfig.Smoothness > 0 then
+            Camera.CFrame = Camera.CFrame:Lerp(lookAt, aimbotConfig.Smoothness)
+        else
+            Camera.CFrame = lookAt
+        end
+    elseif aimbotConfig.LockMethod == "鼠标" then
+        local mousePos = UserInputService:GetMouseLocation()
+        local screenPos = Camera:WorldToViewportPoint(target.Position + target.Velocity * aimbotConfig.Prediction)
+        local delta = Vector2.new(screenPos.X, screenPos.Y) - Vector2.new(mousePos.X, mousePos.Y)
+        mousemoverel(delta.X * aimbotConfig.Smoothness, delta.Y * aimbotConfig.Smoothness)
+    end
+end
+
+local aimbotConnection = nil
+local function startAimbot()
+    if aimbotConnection then aimbotConnection:Disconnect() end
+    aimbotConnection = RunService.RenderStepped:Connect(function()
+        if aimbotConfig.Enabled then
+            local target = findBestTarget()
+            applyAimbot(target)
+        end
+    end)
+end
+
+Aimbot:Section({ Title = "🎯 自瞄设置" })
+Aimbot:Toggle({ Title = "开启自瞄", Default = false, Callback = function(v)
+    aimbotConfig.Enabled = v
+    if v then
+        startAimbot()
+    elseif aimbotConnection then
+        aimbotConnection:Disconnect()
+        aimbotConnection = nil
+    end
+end })
+
+Aimbot:Slider({ Title = "FOV范围", Step = 5, Value = { Min = 50, Max = 2000, Default = 400 }, Callback = function(v)
+    aimbotConfig.MaxDistance = v
+end })
+
+Aimbot:Slider({ Title = "平滑度", Step = 0.05, Value = { Min = 0.05, Max = 1, Default = 0.6 }, Callback = function(v)
+    aimbotConfig.Smoothness = v
+end })
+
+Aimbot:Dropdown({ Title = "瞄准部位", Options = {"Head", "HumanoidRootPart"}, Callback = function(v)
+    aimbotConfig.AimPart = v
+end })
+
+Aimbot:Dropdown({ Title = "锁定模式", Options = {"相机", "鼠标"}, Callback = function(v)
+    aimbotConfig.LockMethod = v
+end })
+
+Aimbot:Toggle({ Title = "穿墙自瞄", Default = false, Callback = function(v)
+    aimbotConfig.WallCheck = v
+end })
+
+Aimbot:Toggle({ Title = "忽略队友", Default = true, Callback = function(v)
+    aimbotConfig.TeamCheck = v
+end })
+
+Aimbot:Slider({ Title = "预判(毫秒)", Step = 10, Value = { Min = 0, Max = 500, Default = 150 }, Callback = function(v)
+    aimbotConfig.Prediction = v / 1000
+end })
+
+-- ============================================================
+-- 范围攻击
+-- ============================================================
+local Reach = Tabs.Network
+
+local reachConfig = {
+    Enabled = false,
+    Range = 10,
+    Targets = {Players = true, NPCs = false}
+}
+
+local reachConnection = nil
+local function startReach()
+    if reachConnection then reachConnection:Disconnect() end
+    reachConnection = RunService.Heartbeat:Connect(function()
+        if not reachConfig.Enabled then return end
+        local tool = player.Character and player.Character:FindFirstChildWhichIsA("Tool")
+        if not tool then return end
+        local touchTransmitter = tool:FindFirstChildWhichIsA("TouchTransmitter", true)
+        if not touchTransmitter then return end
+        local params = OverlapParams.new()
+        params.FilterType = Enum.RaycastFilterType.Blacklist
+        local targets = getTargets(reachConfig.Targets.Players, reachConfig.Targets.NPCs, false)
+        params.FilterDescendantsInstances = targets
+        local parts = workspace:GetPartBoundsInBox(touchTransmitter.Parent.CFrame, 
+            touchTransmitter.Parent.Size + Vector3.new(reachConfig.Range, reachConfig.Range, reachConfig.Range), params)
+        for _, part in pairs(parts) do
+            firetouchinterest(touchTransmitter.Parent, part, 1)
+            firetouchinterest(touchTransmitter.Parent, part, 0)
+        end
+    end)
+end
+
+Reach:Section({ Title = "⚔️ 范围攻击" })
+Reach:Toggle({ Title = "开启范围攻击", Default = false, Callback = function(v)
+    reachConfig.Enabled = v
+    if v then
+        startReach()
+    elseif reachConnection then
+        reachConnection:Disconnect()
+        reachConnection = nil
+    end
+end })
+
+Reach:Slider({ Title = "攻击范围", Step = 1, Value = { Min = 1, Max = 30, Default = 10 }, Callback = function(v)
+    reachConfig.Range = v
+end })
+
+Reach:Toggle({ Title = "攻击玩家", Default = true, Callback = function(v)
+    reachConfig.Targets.Players = v
+end })
+
+Reach:Toggle({ Title = "攻击NPC", Default = false, Callback = function(v)
+    reachConfig.Targets.NPCs = v
 end })
 
 --==================================================
