@@ -1,7 +1,5 @@
 --==================================================
--- 夜脚本 · 液滴玻璃加载动画 + 菜单
--- 类型：LocalScript
--- 推荐位置：StarterPlayerScripts 或 StarterGui 下的 LocalScript
+-- GI脚本 · 完整版 (加载动画 + 菜单 + XA全功能)
 --==================================================
 
 local Players = game:GetService("Players")
@@ -9,1295 +7,970 @@ local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local Lighting = game:GetService("Lighting")
 local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+local HttpService = game:GetService("HttpService")
+local TeleportService = game:GetService("TeleportService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local StarterGui = game:GetService("StarterGui")
+local VirtualInputManager = Instance.new("VirtualInputManager")
+local VirtualUser = cloneref and cloneref(game:GetService("VirtualUser")) or game:GetService("VirtualUser")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
+local Camera = workspace.CurrentCamera
+
+local isMobile = table.find({Enum.Platform.Android, Enum.Platform.IOS}, UserInputService:GetPlatform()) ~= nil
 
 --==================================================
--- 配置区
+-- 加载动画
 --==================================================
 
-local SCRIPT_NAME = "Gi脚本"
-local ICON_ID = "rbxassetid://114890258053806"
 local LOAD_TIME = 6.8
-
-local UI_NAME = "NightScriptCleanLiquidGlassUI"
-local BLUR_NAME = "NightScriptCleanLiquidGlassBlur"
-
--- 玻璃核心参数
-local BACKGROUND_DIM_TRANSPARENCY = 0.76
-local GLASS_CARD_TRANSPARENCY = 0.64
-local GLASS_MIST_TRANSPARENCY = 0.8
-local GLASS_STROKE_TRANSPARENCY = 0.44
-local BLUR_SIZE = 18
-
-local CARD_CORNER_RADIUS = 32
-local GLASS_INNER_CORNER_RADIUS = 31
-local RING_ROTATION_SPEED = 22
-
-local ENABLE_SNOW = true
-local FAR_SNOW_COUNT = 42
-local MID_SNOW_COUNT = 28
-local NEAR_SNOW_COUNT = 8
-
-local SKIP_COMPLETE_TIME = 0.72
-local WELCOME_HOLD_TIME = 0.42
-
---==================================================
--- 阻塞控制
---==================================================
+local UI_NAME = "GIScriptCleanLiquidGlassUI"
+local BLUR_NAME = "GIScriptCleanLiquidGlassBlur"
 
 local loadingFinishedEvent = Instance.new("BindableEvent")
 local loadingFinished = false
-
---==================================================
--- 工具函数
---==================================================
-
 local active = true
 local closing = false
 local mainStarted = false
 local renderConnection
 
 local function startMainOnce()
-	if mainStarted then return end
-	mainStarted = true
-	loadingFinished = true
-	loadingFinishedEvent:Fire()
+    if mainStarted then return end
+    mainStarted = true
+    loadingFinished = true
+    loadingFinishedEvent:Fire()
 end
 
 local function create(className, props, children)
-	local obj = Instance.new(className)
-	for key, value in pairs(props or {}) do
-		obj[key] = value
-	end
-	for _, child in ipairs(children or {}) do
-		child.Parent = obj
-	end
-	return obj
+    local obj = Instance.new(className)
+    for k, v in pairs(props or {}) do obj[k] = v end
+    for _, c in ipairs(children or {}) do c.Parent = obj end
+    return obj
 end
 
 local function tween(obj, time, props, style, direction)
-	local info = TweenInfo.new(
-		time,
-		style or Enum.EasingStyle.Quint,
-		direction or Enum.EasingDirection.Out
-	)
-	local tw = TweenService:Create(obj, info, props)
-	tw:Play()
-	return tw
+    local tw = TweenService:Create(obj, TweenInfo.new(time, style or Enum.EasingStyle.Quint, direction or Enum.EasingDirection.Out), props)
+    tw:Play()
+    return tw
 end
 
-local function clamp01(value)
-	return math.clamp(value, 0, 1)
-end
+local function clamp01(v) return math.clamp(v, 0, 1) end
 
-local function randomHex(length)
-	local chars = "0123456789ABCDEF"
-	local result = table.create(length)
-	for i = 1, length do
-		local index = math.random(1, #chars)
-		result[i] = string.sub(chars, index, index)
-	end
-	return table.concat(result)
+local function randomHex(len)
+    local chars = "0123456789ABCDEF"
+    local result = {}
+    for i = 1, len do
+        result[i] = chars:sub(math.random(1, #chars), math.random(1, #chars))
+    end
+    return table.concat(result)
 end
 
 local function utf8Split(text)
-	local result = {}
-	for _, codepoint in utf8.codes(text) do
-		table.insert(result, utf8.char(codepoint))
-	end
-	return result
+    local result = {}
+    for _, cp in utf8.codes(text) do
+        table.insert(result, utf8.char(cp))
+    end
+    return result
 end
 
 local function makeCorner(radius)
-	return create("UICorner", { CornerRadius = radius })
+    return create("UICorner", { CornerRadius = radius })
 end
 
-local function setGroupTransparency(root, targetTransparency, fadeInfo)
-	for _, obj in ipairs(root:GetDescendants()) do
-		if obj:IsA("Frame") then
-			TweenService:Create(obj, fadeInfo, { BackgroundTransparency = targetTransparency }):Play()
-		elseif obj:IsA("TextLabel") or obj:IsA("TextButton") then
-			TweenService:Create(obj, fadeInfo, {
-				TextTransparency = targetTransparency,
-				BackgroundTransparency = targetTransparency
-			}):Play()
-		elseif obj:IsA("ImageLabel") then
-			TweenService:Create(obj, fadeInfo, {
-				ImageTransparency = targetTransparency,
-				BackgroundTransparency = targetTransparency
-			}):Play()
-		elseif obj:IsA("UIStroke") then
-			TweenService:Create(obj, fadeInfo, { Transparency = targetTransparency }):Play()
-		end
-	end
+local function setGroupTransparency(root, target, fadeInfo)
+    for _, obj in ipairs(root:GetDescendants()) do
+        if obj:IsA("Frame") or obj:IsA("UIStroke") then
+            TweenService:Create(obj, fadeInfo, { BackgroundTransparency = target, Transparency = target }):Play()
+        elseif obj:IsA("TextLabel") or obj:IsA("TextButton") then
+            TweenService:Create(obj, fadeInfo, { TextTransparency = target, BackgroundTransparency = target }):Play()
+        elseif obj:IsA("ImageLabel") then
+            TweenService:Create(obj, fadeInfo, { ImageTransparency = target, BackgroundTransparency = target }):Play()
+        end
+    end
 end
 
---==================================================
--- 清理旧 UI
---==================================================
-
+-- 清理旧UI
 local oldGui = playerGui:FindFirstChild(UI_NAME)
 if oldGui then oldGui:Destroy() end
-
 local oldBlur = Lighting:FindFirstChild(BLUR_NAME)
 if oldBlur then oldBlur:Destroy() end
 
---==================================================
 -- 模糊
---==================================================
+local blur = create("BlurEffect", { Name = BLUR_NAME, Size = 0, Parent = Lighting })
+tween(blur, 0.45, { Size = 18 })
 
-local blur = create("BlurEffect", {
-	Name = BLUR_NAME,
-	Size = 0,
-	Parent = Lighting
-})
-tween(blur, 0.45, { Size = BLUR_SIZE })
-
---==================================================
 -- ScreenGui
---==================================================
-
 local gui = create("ScreenGui", {
-	Name = UI_NAME,
-	IgnoreGuiInset = true,
-	ResetOnSpawn = false,
-	DisplayOrder = 999999,
-	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-	Parent = playerGui
+    Name = UI_NAME, IgnoreGuiInset = true, ResetOnSpawn = false,
+    DisplayOrder = 999999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Parent = playerGui
 })
 
 local background = create("Frame", {
-	Name = "Background",
-	Size = UDim2.fromScale(1, 1),
-	BackgroundColor3 = Color3.fromRGB(8, 12, 18),
-	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	Parent = gui
+    Name = "Background", Size = UDim2.fromScale(1, 1),
+    BackgroundColor3 = Color3.fromRGB(8, 12, 18), BackgroundTransparency = 1,
+    BorderSizePixel = 0, Parent = gui
 })
 
-local backgroundGradient = create("UIGradient", {
-	Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(18, 28, 42)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(10, 16, 24)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 24, 34))
-	}),
-	Rotation = 22,
-	Parent = background
+create("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(18, 28, 42)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(10, 16, 24)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 24, 34))
+    }), Rotation = 22, Parent = background
 })
 
---==================================================
--- 下雪层
---==================================================
-
+-- 雪花
 local snowLayer = create("Frame", {
-	Name = "SnowLayer",
-	Size = UDim2.fromScale(1, 1),
-	BackgroundTransparency = 1,
-	ClipsDescendants = true,
-	ZIndex = 4,
-	Parent = background
+    Name = "SnowLayer", Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 4, Parent = background
 })
-
 local snowflakes = {}
-
 local function makeSnowflake(layerName, count, sizeMin, sizeMax, speedMin, speedMax, alphaMin, alphaMax, driftMin, driftMax, zIndex)
-	if not ENABLE_SNOW then return end
-	for i = 1, count do
-		local size = math.random(sizeMin, sizeMax)
-		local x = math.random()
-		local y = math.random()
-		local flake = create("Frame", {
-			Name = layerName,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(x, y),
-			Size = UDim2.fromOffset(size, size),
-			BackgroundColor3 = Color3.fromRGB(240, 248, 255),
-			BackgroundTransparency = math.random(alphaMin, alphaMax) / 100,
-			BorderSizePixel = 0,
-			ZIndex = zIndex,
-			Parent = snowLayer
-		}, { makeCorner(UDim.new(1, 0)) })
-		local stroke = nil
-		if layerName == "NearSnow" then
-			stroke = create("UIStroke", {
-				Thickness = 1,
-				Color = Color3.fromRGB(255, 255, 255),
-				Transparency = 0.78,
-				Parent = flake
-			})
-		end
-		table.insert(snowflakes, {
-			frame = flake,
-			stroke = stroke,
-			x = x,
-			y = y,
-			speed = math.random(speedMin, speedMax) / 10000,
-			drift = math.random(driftMin, driftMax) / 100000,
-			swayAmount = math.random(6, 18) / 10000,
-			swaySpeed = math.random(34, 82) / 100,
-			phase = math.random() * math.pi * 2,
-			rotateSpeed = math.random(-18, 18),
-			layerName = layerName
-		})
-	end
+    for i = 1, count do
+        local size = math.random(sizeMin, sizeMax)
+        local flake = create("Frame", {
+            Name = layerName, AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(math.random(), math.random()),
+            Size = UDim2.fromOffset(size, size),
+            BackgroundColor3 = Color3.fromRGB(240, 248, 255),
+            BackgroundTransparency = math.random(alphaMin, alphaMax) / 100,
+            BorderSizePixel = 0, ZIndex = zIndex, Parent = snowLayer
+        }, { makeCorner(UDim.new(1, 0)) })
+        table.insert(snowflakes, {
+            frame = flake, x = math.random(), y = math.random(),
+            speed = math.random(speedMin, speedMax) / 10000,
+            drift = math.random(driftMin, driftMax) / 100000,
+            swayAmount = math.random(6, 18) / 10000,
+            swaySpeed = math.random(34, 82) / 100,
+            phase = math.random() * math.pi * 2,
+            rotateSpeed = math.random(-18, 18)
+        })
+    end
 end
+makeSnowflake("FarSnow", 42, 2, 3, 12, 22, 86, 95, -6, 6, 5)
+makeSnowflake("MidSnow", 28, 3, 4, 20, 34, 74, 88, -10, 10, 6)
+makeSnowflake("NearSnow", 8, 5, 7, 30, 48, 60, 76, -14, 14, 7)
 
-makeSnowflake("FarSnow", FAR_SNOW_COUNT, 2, 3, 12, 22, 86, 95, -6, 6, 5)
-makeSnowflake("MidSnow", MID_SNOW_COUNT, 3, 4, 20, 34, 74, 88, -10, 10, 6)
-makeSnowflake("NearSnow", NEAR_SNOW_COUNT, 5, 7, 30, 48, 60, 76, -14, 14, 7)
-
---==================================================
--- 轻暗角
---==================================================
-
+-- 暗角
 local vignette = create("Frame", {
-	Name = "Vignette",
-	Size = UDim2.fromScale(1, 1),
-	BackgroundColor3 = Color3.fromRGB(0, 0, 0),
-	BackgroundTransparency = 0.84,
-	BorderSizePixel = 0,
-	ZIndex = 8,
-	Parent = background
+    Name = "Vignette", Size = UDim2.fromScale(1, 1),
+    BackgroundColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = 0.84,
+    BorderSizePixel = 0, ZIndex = 8, Parent = background
 })
 create("UIGradient", {
-	Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.38),
-		NumberSequenceKeypoint.new(0.5, 0.95),
-		NumberSequenceKeypoint.new(1, 0.34)
-	}),
-	Rotation = 90,
-	Parent = vignette
+    Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.38),
+        NumberSequenceKeypoint.new(0.5, 0.95),
+        NumberSequenceKeypoint.new(1, 0.34)
+    }), Rotation = 90, Parent = vignette
 })
 
---==================================================
--- 主玻璃卡片
---==================================================
-
+-- 主卡片
 local card = create("Frame", {
-	Name = "LiquidGlassCard",
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromOffset(460, 318),
-	BackgroundColor3 = Color3.fromRGB(210, 228, 245),
-	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	ClipsDescendants = true,
-	ZIndex = 10,
-	Parent = background
-}, { makeCorner(UDim.new(0, CARD_CORNER_RADIUS)) })
+    Name = "LiquidGlassCard", AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(460, 318),
+    BackgroundColor3 = Color3.fromRGB(210, 228, 245), BackgroundTransparency = 1,
+    BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 10, Parent = background
+}, { makeCorner(UDim.new(0, 32)) })
 
-local cardStroke = create("UIStroke", {
-	Thickness = 1.15,
-	Color = Color3.fromRGB(235, 248, 255),
-	Transparency = GLASS_STROKE_TRANSPARENCY,
-	Parent = card
+create("UIStroke", {
+    Thickness = 1.15, Color = Color3.fromRGB(235, 248, 255),
+    Transparency = 0.44, Parent = card
 })
 
-local cardGradient = create("UIGradient", {
-	Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(250, 254, 255)),
-		ColorSequenceKeypoint.new(0.34, Color3.fromRGB(176, 210, 238)),
-		ColorSequenceKeypoint.new(0.68, Color3.fromRGB(128, 162, 195)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(232, 244, 255))
-	}),
-	Rotation = 118,
-	Parent = card
+create("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(250, 254, 255)),
+        ColorSequenceKeypoint.new(0.34, Color3.fromRGB(176, 210, 238)),
+        ColorSequenceKeypoint.new(0.68, Color3.fromRGB(128, 162, 195)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(232, 244, 255))
+    }), Rotation = 118, Parent = card
 })
 
 local glassMist = create("Frame", {
-	Name = "GlassMist",
-	Position = UDim2.fromOffset(1, 1),
-	Size = UDim2.new(1, -2, 1, -2),
-	BackgroundColor3 = Color3.fromRGB(238, 248, 255),
-	BackgroundTransparency = GLASS_MIST_TRANSPARENCY,
-	BorderSizePixel = 0,
-	ZIndex = 11,
-	Parent = card
-}, { makeCorner(UDim.new(0, GLASS_INNER_CORNER_RADIUS)) })
-
+    Name = "GlassMist", Position = UDim2.fromOffset(1, 1),
+    Size = UDim2.new(1, -2, 1, -2),
+    BackgroundColor3 = Color3.fromRGB(238, 248, 255),
+    BackgroundTransparency = 0.8, BorderSizePixel = 0, ZIndex = 11, Parent = card
+}, { makeCorner(UDim.new(0, 31)) })
 create("UIGradient", {
-	Rotation = 35,
-	Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.34),
-		NumberSequenceKeypoint.new(0.28, 0.86),
-		NumberSequenceKeypoint.new(0.62, 0.78),
-		NumberSequenceKeypoint.new(1, 0.46)
-	}),
-	Parent = glassMist
+    Rotation = 35, Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.34),
+        NumberSequenceKeypoint.new(0.28, 0.86),
+        NumberSequenceKeypoint.new(0.62, 0.78),
+        NumberSequenceKeypoint.new(1, 0.46)
+    }), Parent = glassMist
 })
 
-local topHighlight = create("Frame", {
-	Name = "TopHighlight",
-	Position = UDim2.fromOffset(24, 12),
-	Size = UDim2.new(1, -48, 0, 1),
-	BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-	BackgroundTransparency = 0.24,
-	BorderSizePixel = 0,
-	ZIndex = 20,
-	Parent = card
+create("Frame", {
+    Name = "TopHighlight", Position = UDim2.fromOffset(24, 12),
+    Size = UDim2.new(1, -48, 0, 1),
+    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+    BackgroundTransparency = 0.24, BorderSizePixel = 0, ZIndex = 20, Parent = card
 })
-create("UIGradient", {
-	Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1),
-		NumberSequenceKeypoint.new(0.16, 0.18),
-		NumberSequenceKeypoint.new(0.5, 0.5),
-		NumberSequenceKeypoint.new(0.84, 0.18),
-		NumberSequenceKeypoint.new(1, 1)
-	}),
-	Parent = topHighlight
-})
-
---==================================================
--- 自适应卡片尺寸
---==================================================
-
-local function updateCardSize()
-	local screenSize = background.AbsoluteSize
-	if screenSize.X <= 0 or screenSize.Y <= 0 then return end
-	local width = math.clamp(screenSize.X * 0.5, 360, 500)
-	local height = math.clamp(screenSize.Y * 0.43, 300, 342)
-	if screenSize.X < 600 then
-		width = math.clamp(screenSize.X * 0.88, 320, 430)
-		height = math.clamp(screenSize.Y * 0.5, 300, 350)
-	end
-	card.Size = UDim2.fromOffset(width, height)
-end
-
-updateCardSize()
-background:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateCardSize)
-
---==================================================
--- 内容容器
---==================================================
 
 local content = create("Frame", {
-	Name = "Content",
-	Size = UDim2.fromScale(1, 1),
-	BackgroundTransparency = 1,
-	ZIndex = 30,
-	Parent = card
+    Name = "Content", Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1, ZIndex = 30, Parent = card
 }, {
-	create("UIPadding", {
-		PaddingTop = UDim.new(0, 22),
-		PaddingBottom = UDim.new(0, 18),
-		PaddingLeft = UDim.new(0, 28),
-		PaddingRight = UDim.new(0, 28)
-	}),
-	create("UIListLayout", {
-		FillDirection = Enum.FillDirection.Vertical,
-		HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		VerticalAlignment = Enum.VerticalAlignment.Top,
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, 9)
-	})
+    create("UIPadding", { PaddingTop = UDim.new(0, 22), PaddingBottom = UDim.new(0, 18), PaddingLeft = UDim.new(0, 28), PaddingRight = UDim.new(0, 28) }),
+    create("UIListLayout", { FillDirection = Enum.FillDirection.Vertical, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Top, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 9) })
 })
 
---==================================================
--- 图标区域
---==================================================
-
+-- 图标
 local iconArea = create("Frame", {
-	Name = "IconArea",
-	LayoutOrder = 1,
-	Size = UDim2.new(1, 0, 0, 88),
-	BackgroundTransparency = 1,
-	ZIndex = 31,
-	Parent = content
+    Name = "IconArea", LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 88),
+    BackgroundTransparency = 1, ZIndex = 31, Parent = content
 })
-
 local iconRing = create("Frame", {
-	Name = "IconRing",
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromOffset(94, 94),
-	BackgroundTransparency = 1,
-	ZIndex = 31,
-	Parent = iconArea
+    Name = "IconRing", AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(94, 94),
+    BackgroundTransparency = 1, ZIndex = 31, Parent = iconArea
 }, { makeCorner(UDim.new(1, 0)) })
-
-local iconRingStroke = create("UIStroke", {
-	Thickness = 1.1,
-	Color = Color3.fromRGB(220, 242, 255),
-	Transparency = 0.46,
-	Parent = iconRing
-})
+create("UIStroke", { Thickness = 1.1, Color = Color3.fromRGB(220, 242, 255), Transparency = 0.46, Parent = iconRing })
 
 local iconWrap = create("Frame", {
-	Name = "IconWrap",
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromOffset(76, 76),
-	BackgroundColor3 = Color3.fromRGB(238, 248, 255),
-	BackgroundTransparency = 0.72,
-	BorderSizePixel = 0,
-	ZIndex = 32,
-	Parent = iconArea
+    Name = "IconWrap", AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(76, 76),
+    BackgroundColor3 = Color3.fromRGB(238, 248, 255), BackgroundTransparency = 0.72,
+    BorderSizePixel = 0, ZIndex = 32, Parent = iconArea
+}, { makeCorner(UDim.new(1, 0)) })
+create("UIStroke", { Thickness = 1.15, Color = Color3.fromRGB(248, 253, 255), Transparency = 0.36, Parent = iconWrap })
+create("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(168, 205, 242)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(238, 246, 255))
+    }), Rotation = 45, Parent = iconWrap
+})
+create("ImageLabel", {
+    Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(48, 48),
+    BackgroundTransparency = 1, Image = "rbxassetid://114890258053806",
+    ImageColor3 = Color3.fromRGB(255, 255, 255), ImageTransparency = 0.02,
+    Rotation = 0, ZIndex = 33, Parent = iconWrap
 }, { makeCorner(UDim.new(1, 0)) })
 
-local iconWrapStroke = create("UIStroke", {
-	Thickness = 1.15,
-	Color = Color3.fromRGB(248, 253, 255),
-	Transparency = 0.36,
-	Parent = iconWrap
-})
-
-local iconWrapGradient = create("UIGradient", {
-	Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(168, 205, 242)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(238, 246, 255))
-	}),
-	Rotation = 45,
-	Parent = iconWrap
-})
-
-local icon = create("ImageLabel", {
-	Name = "Icon",
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromOffset(48, 48),
-	BackgroundTransparency = 1,
-	Image = ICON_ID,
-	ImageColor3 = Color3.fromRGB(255, 255, 255),
-	ImageTransparency = 0.02,
-	Rotation = 0,
-	ZIndex = 33,
-	Parent = iconWrap
-}, { makeCorner(UDim.new(1, 0)) })
-
---==================================================
 -- 标题
---==================================================
-
 local titleArea = create("Frame", {
-	Name = "TitleArea",
-	LayoutOrder = 2,
-	Size = UDim2.new(1, 0, 0, 42),
-	BackgroundTransparency = 1,
-	ZIndex = 31,
-	Parent = content
+    Name = "TitleArea", LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 42),
+    BackgroundTransparency = 1, ZIndex = 31, Parent = content
 })
-
 local title = create("TextLabel", {
-	Name = "Title",
-	Size = UDim2.fromScale(1, 1),
-	BackgroundTransparency = 1,
-	Text = "",
-	TextColor3 = Color3.fromRGB(248, 252, 255),
-	TextTransparency = 0.02,
-	TextScaled = true,
-	Font = Enum.Font.GothamBlack,
-	ZIndex = 32,
-	Parent = titleArea
-})
-create("UITextSizeConstraint", { MinTextSize = 20, MaxTextSize = 34, Parent = title })
-
-local titleStroke = create("UIStroke", {
-	Thickness = 0.75,
-	Color = Color3.fromRGB(110, 146, 178),
-	Transparency = 0.58,
-	Parent = title
-})
-
+    Name = "Title", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+    Text = "", TextColor3 = Color3.fromRGB(248, 252, 255), TextTransparency = 0.02,
+    TextScaled = true, Font = Enum.Font.GothamBlack, ZIndex = 32, Parent = titleArea
+}, { create("UITextSizeConstraint", { MinTextSize = 20, MaxTextSize = 34 }) })
+create("UIStroke", { Thickness = 0.75, Color = Color3.fromRGB(110, 146, 178), Transparency = 0.58, Parent = title })
 task.spawn(function()
-	local chars = utf8Split(SCRIPT_NAME)
-	local shown = {}
-	for i = 1, #chars do
-		if closing then return end
-		table.insert(shown, chars[i])
-		title.Text = table.concat(shown)
-		task.wait(0.095)
-	end
+    local chars = utf8Split("GI脚本")
+    local shown = {}
+    for i = 1, #chars do
+        if closing then return end
+        table.insert(shown, chars[i])
+        title.Text = table.concat(shown)
+        task.wait(0.095)
+    end
 end)
 
---==================================================
 -- 状态栏
---==================================================
-
 local statusBox = create("Frame", {
-	Name = "StatusBox",
-	LayoutOrder = 3,
-	Size = UDim2.new(1, 0, 0, 42),
-	BackgroundColor3 = Color3.fromRGB(230, 242, 255),
-	BackgroundTransparency = 0.78,
-	BorderSizePixel = 0,
-	ClipsDescendants = true,
-	ZIndex = 31,
-	Parent = content
+    Name = "StatusBox", LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 42),
+    BackgroundColor3 = Color3.fromRGB(230, 242, 255), BackgroundTransparency = 0.78,
+    BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 31, Parent = content
 }, { makeCorner(UDim.new(1, 0)) })
-
-local statusStroke = create("UIStroke", {
-	Thickness = 1,
-	Color = Color3.fromRGB(248, 253, 255),
-	Transparency = 0.58,
-	Parent = statusBox
+create("UIStroke", { Thickness = 1, Color = Color3.fromRGB(248, 253, 255), Transparency = 0.58, Parent = statusBox })
+create("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(0.48, Color3.fromRGB(178, 214, 246)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(235, 244, 255))
+    }), Rotation = 0, Parent = statusBox
 })
-
-local statusGradient = create("UIGradient", {
-	Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(0.48, Color3.fromRGB(178, 214, 246)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(235, 244, 255))
-	}),
-	Rotation = 0,
-	Parent = statusBox
-})
-
 local statusText = create("TextLabel", {
-	Name = "StatusText",
-	Position = UDim2.fromOffset(16, 0),
-	Size = UDim2.new(1, -32, 1, 0),
-	BackgroundTransparency = 1,
-	Text = "REFRACTING INTERFACE LAYER  /  KEY 0x00000000",
-	TextColor3 = Color3.fromRGB(238, 248, 255),
-	TextTransparency = 0.06,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	TextYAlignment = Enum.TextYAlignment.Center,
-	TextWrapped = true,
-	Font = Enum.Font.Code,
-	TextSize = 13,
-	ZIndex = 32,
-	Parent = statusBox
+    Name = "StatusText", Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -32, 1, 0),
+    BackgroundTransparency = 1, Text = "REFRACTING INTERFACE LAYER / KEY 0x00000000",
+    TextColor3 = Color3.fromRGB(238, 248, 255), TextTransparency = 0.06,
+    TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
+    TextWrapped = true, Font = Enum.Font.Code, TextSize = 13, ZIndex = 32, Parent = statusBox
 })
+create("UIStroke", { Thickness = 0.7, Color = Color3.fromRGB(42, 62, 82), Transparency = 0.76, Parent = statusText })
 
-local statusTextStroke = create("UIStroke", {
-	Thickness = 0.7,
-	Color = Color3.fromRGB(42, 62, 82),
-	Transparency = 0.76,
-	Parent = statusText
-})
-
---==================================================
 -- 进度条
---==================================================
-
 local progressRow = create("Frame", {
-	Name = "ProgressRow",
-	LayoutOrder = 4,
-	Size = UDim2.new(1, 0, 0, 36),
-	BackgroundTransparency = 1,
-	ZIndex = 31,
-	Parent = content
+    Name = "ProgressRow", LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 36),
+    BackgroundTransparency = 1, ZIndex = 31, Parent = content
 })
-
 local progressBack = create("Frame", {
-	Name = "ProgressBack",
-	AnchorPoint = Vector2.new(0, 0.5),
-	Position = UDim2.new(0, 18, 0.5, 0),
-	Size = UDim2.new(1, -90, 0, 9),
-	BackgroundColor3 = Color3.fromRGB(220, 238, 255),
-	BackgroundTransparency = 0.72,
-	BorderSizePixel = 0,
-	ClipsDescendants = true,
-	ZIndex = 32,
-	Parent = progressRow
+    Name = "ProgressBack", AnchorPoint = Vector2.new(0, 0.5),
+    Position = UDim2.new(0, 18, 0.5, 0), Size = UDim2.new(1, -90, 0, 9),
+    BackgroundColor3 = Color3.fromRGB(220, 238, 255), BackgroundTransparency = 0.72,
+    BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 32, Parent = progressRow
 }, { makeCorner(UDim.new(1, 0)) })
-
-local progressBackStroke = create("UIStroke", {
-	Thickness = 1,
-	Color = Color3.fromRGB(255, 255, 255),
-	Transparency = 0.58,
-	Parent = progressBack
-})
+create("UIStroke", { Thickness = 1, Color = Color3.fromRGB(255, 255, 255), Transparency = 0.58, Parent = progressBack })
 
 local progressBar = create("Frame", {
-	Name = "ProgressBar",
-	Size = UDim2.fromScale(0, 1),
-	BackgroundColor3 = Color3.fromRGB(170, 220, 255),
-	BackgroundTransparency = 0.08,
-	BorderSizePixel = 0,
-	ClipsDescendants = true,
-	ZIndex = 33,
-	Parent = progressBack
+    Name = "ProgressBar", Size = UDim2.fromScale(0, 1),
+    BackgroundColor3 = Color3.fromRGB(170, 220, 255), BackgroundTransparency = 0.08,
+    BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 33, Parent = progressBack
 }, { makeCorner(UDim.new(1, 0)) })
-
-local progressGradient = create("UIGradient", {
-	Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(135, 220, 255)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(185, 205, 255)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255))
-	}),
-	Rotation = 0,
-	Parent = progressBar
-})
-
-local progressShine = create("Frame", {
-	Name = "ProgressShine",
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(-0.2, 0.5),
-	Size = UDim2.new(0, 42, 1, 0),
-	BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-	BackgroundTransparency = 0.48,
-	BorderSizePixel = 0,
-	ZIndex = 34,
-	Parent = progressBar
-})
 create("UIGradient", {
-	Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1),
-		NumberSequenceKeypoint.new(0.5, 0.12),
-		NumberSequenceKeypoint.new(1, 1)
-	}),
-	Parent = progressShine
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(135, 220, 255)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(185, 205, 255)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255))
+    }), Rotation = 0, Parent = progressBar
+})
+create("Frame", {
+    Name = "ProgressShine", AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(-0.2, 0.5), Size = UDim2.new(0, 42, 1, 0),
+    BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.48,
+    BorderSizePixel = 0, ZIndex = 34, Parent = progressBar
 })
 
 local percentText = create("TextLabel", {
-	Name = "PercentText",
-	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.fromScale(1, 0.5),
-	Size = UDim2.fromOffset(60, 24),
-	BackgroundTransparency = 1,
-	Text = "0%",
-	TextColor3 = Color3.fromRGB(248, 252, 255),
-	TextTransparency = 0.02,
-	TextXAlignment = Enum.TextXAlignment.Right,
-	Font = Enum.Font.GothamMedium,
-	TextSize = 16,
-	ZIndex = 32,
-	Parent = progressRow
+    Name = "PercentText", AnchorPoint = Vector2.new(1, 0.5),
+    Position = UDim2.fromScale(1, 0.5), Size = UDim2.fromOffset(60, 24),
+    BackgroundTransparency = 1, Text = "0%", TextColor3 = Color3.fromRGB(248, 252, 255),
+    TextTransparency = 0.02, TextXAlignment = Enum.TextXAlignment.Right,
+    Font = Enum.Font.GothamMedium, TextSize = 16, ZIndex = 32, Parent = progressRow
 })
+create("UIStroke", { Thickness = 0.7, Color = Color3.fromRGB(35, 52, 70), Transparency = 0.72, Parent = percentText })
 
-local percentStroke = create("UIStroke", {
-	Thickness = 0.7,
-	Color = Color3.fromRGB(35, 52, 70),
-	Transparency = 0.72,
-	Parent = percentText
-})
-
---==================================================
 -- 跳过按钮
---==================================================
-
 local buttonRow = create("Frame", {
-	Name = "ButtonRow",
-	LayoutOrder = 5,
-	Size = UDim2.new(1, 0, 0, 40),
-	BackgroundTransparency = 1,
-	ZIndex = 31,
-	Parent = content
+    Name = "ButtonRow", LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 40),
+    BackgroundTransparency = 1, ZIndex = 31, Parent = content
 })
-
 local skipButton = create("TextButton", {
-	Name = "SkipButton",
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.22),
-	Size = UDim2.fromOffset(132, 34),
-	BackgroundColor3 = Color3.fromRGB(235, 246, 255),
-	BackgroundTransparency = 0.7,
-	AutoButtonColor = false,
-	Text = "跳过",
-	TextColor3 = Color3.fromRGB(248, 252, 255),
-	Font = Enum.Font.GothamBold,
-	TextSize = 14,
-	ZIndex = 32,
-	Parent = buttonRow
+    Name = "SkipButton", AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.22), Size = UDim2.fromOffset(132, 34),
+    BackgroundColor3 = Color3.fromRGB(235, 246, 255), BackgroundTransparency = 0.7,
+    AutoButtonColor = false, Text = "跳过", TextColor3 = Color3.fromRGB(248, 252, 255),
+    Font = Enum.Font.GothamBold, TextSize = 14, ZIndex = 32, Parent = buttonRow
 }, { makeCorner(UDim.new(1, 0)) })
-
-local skipStroke = create("UIStroke", {
-	Thickness = 1,
-	Color = Color3.fromRGB(255, 255, 255),
-	Transparency = 0.48,
-	ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-	Parent = skipButton
-})
-
-local skipGradient = create("UIGradient", {
-	Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(160, 200, 240)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(245, 250, 255))
-	}),
-	Rotation = 0,
-	Parent = skipButton
+create("UIStroke", { Thickness = 1, Color = Color3.fromRGB(255, 255, 255), Transparency = 0.48, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = skipButton })
+create("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(160, 200, 240)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(245, 250, 255))
+    }), Rotation = 0, Parent = skipButton
 })
 
 skipButton.MouseEnter:Connect(function()
-	if closing then return end
-	tween(skipButton, 0.16, { Size = UDim2.fromOffset(140, 36), BackgroundTransparency = 0.58 })
-	tween(skipStroke, 0.16, { Transparency = 0.32 })
+    if closing then return end
+    tween(skipButton, 0.16, { Size = UDim2.fromOffset(140, 36), BackgroundTransparency = 0.58 })
 end)
-
 skipButton.MouseLeave:Connect(function()
-	if closing then return end
-	tween(skipButton, 0.16, { Size = UDim2.fromOffset(132, 34), BackgroundTransparency = 0.7 })
-	tween(skipStroke, 0.16, { Transparency = 0.48 })
+    if closing then return end
+    tween(skipButton, 0.16, { Size = UDim2.fromOffset(132, 34), BackgroundTransparency = 0.7 })
 end)
-
---==================================================
--- 关闭动画
---==================================================
 
 local function fadeOutAndStart()
-	local fadeInfo = TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
-	setGroupTransparency(gui, 1, fadeInfo)
-	TweenService:Create(blur, fadeInfo, { Size = 0 }):Play()
-	task.delay(0.54, function()
-		if gui and gui.Parent then gui:Destroy() end
-		if blur and blur.Parent then blur:Destroy() end
-		startMainOnce()
-	end)
+    local fadeInfo = TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
+    setGroupTransparency(gui, 1, fadeInfo)
+    TweenService:Create(blur, fadeInfo, { Size = 0 }):Play()
+    task.delay(0.54, function()
+        if gui and gui.Parent then gui:Destroy() end
+        if blur and blur.Parent then blur:Destroy() end
+        startMainOnce()
+    end)
 end
 
 local function animateProgressToWelcome(duration)
-	local startScale = clamp01(progressBar.Size.X.Scale)
-	local startClock = os.clock()
-	local connection
-	connection = RunService.RenderStepped:Connect(function()
-		local now = os.clock()
-		local alpha = clamp01((now - startClock) / duration)
-		local eased = 1 - math.pow(1 - alpha, 3)
-		local value = startScale + (1 - startScale) * eased
-		progressBar.Size = UDim2.fromScale(value, 1)
-		percentText.Text = tostring(math.floor(value * 100 + 0.5)) .. "%"
-		if alpha >= 1 then
-			connection:Disconnect()
-			connection = nil
-			progressBar.Size = UDim2.fromScale(1, 1)
-			percentText.Text = "欢迎"
-			task.delay(WELCOME_HOLD_TIME, function()
-				fadeOutAndStart()
-			end)
-		end
-	end)
+    local startScale = clamp01(progressBar.Size.X.Scale)
+    local startClock = os.clock()
+    local connection
+    connection = RunService.RenderStepped:Connect(function()
+        local now = os.clock()
+        local alpha = clamp01((now - startClock) / duration)
+        local eased = 1 - math.pow(1 - alpha, 3)
+        local value = startScale + (1 - startScale) * eased
+        progressBar.Size = UDim2.fromScale(value, 1)
+        percentText.Text = tostring(math.floor(value * 100 + 0.5)) .. "%"
+        if alpha >= 1 then
+            connection:Disconnect()
+            progressBar.Size = UDim2.fromScale(1, 1)
+            percentText.Text = "欢迎"
+            task.delay(0.42, fadeOutAndStart)
+        end
+    end)
 end
 
 local function closeLoading(wasSkipped)
-	if closing then return end
-	closing = true
-	active = false
-	if renderConnection then
-		renderConnection:Disconnect()
-		renderConnection = nil
-	end
-	skipButton.Active = false
-	skipButton.AutoButtonColor = false
-	if wasSkipped then
-		skipButton.Text = "启动中"
-		statusText.Text = "SKIP SIGNAL ACCEPTED  /  LAUNCHING..."
-		animateProgressToWelcome(SKIP_COMPLETE_TIME)
-	else
-		statusText.Text = "LOAD COMPLETE  /  LAUNCHING..."
-		animateProgressToWelcome(0.18)
-	end
+    if closing then return end
+    closing = true
+    active = false
+    if renderConnection then renderConnection:Disconnect() end
+    skipButton.Active = false
+    if wasSkipped then
+        skipButton.Text = "启动中"
+        statusText.Text = "SKIP SIGNAL ACCEPTED / LAUNCHING..."
+        animateProgressToWelcome(0.72)
+    else
+        statusText.Text = "LOAD COMPLETE / LAUNCHING..."
+        animateProgressToWelcome(0.18)
+    end
 end
 
 skipButton.MouseButton1Click:Connect(function()
-	if closing then return end
-	closeLoading(true)
+    if closing then return end
+    closeLoading(true)
 end)
 
---==================================================
 -- 入场动画
---==================================================
-
 card.Position = UDim2.fromScale(0.5, 0.53)
 card.Size = UDim2.fromOffset(430, 292)
-
 task.defer(function()
-	updateCardSize()
-	tween(background, 0.45, { BackgroundTransparency = BACKGROUND_DIM_TRANSPARENCY })
-	tween(card, 0.58, {
-		Position = UDim2.fromScale(0.5, 0.5),
-		BackgroundTransparency = GLASS_CARD_TRANSPARENCY
-	}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    local function updateCardSize()
+        local screenSize = background.AbsoluteSize
+        if screenSize.X <= 0 or screenSize.Y <= 0 then return end
+        local width = math.clamp(screenSize.X * 0.5, 360, 500)
+        local height = math.clamp(screenSize.Y * 0.43, 300, 342)
+        if screenSize.X < 600 then
+            width = math.clamp(screenSize.X * 0.88, 320, 430)
+            height = math.clamp(screenSize.Y * 0.5, 300, 350)
+        end
+        card.Size = UDim2.fromOffset(width, height)
+    end
+    updateCardSize()
+    background:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateCardSize)
+    tween(background, 0.45, { BackgroundTransparency = 0.76 })
+    tween(card, 0.58, { Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 0.64 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 end)
 
---==================================================
 -- 主动画循环
---==================================================
-
 local startTime = os.clock()
 local lastTime = os.clock()
 local statusTimer = 0
 local globalWind = 0
-
 local statusList = {
-	"REFRACTING INTERFACE LAYER  /  KEY 0x",
-	"CALIBRATING GLASS SURFACE  /  ID 0x",
-	"SYNCING VISUAL CORE  /  HASH 0x",
-	"BINDING SKIP CONTROL  /  SIG 0x",
-	"STABILIZING RENDER PASS  /  REF 0x",
-	"FINALIZING NIGHT RUNTIME  /  RUN 0x"
+    "REFRACTING INTERFACE LAYER / KEY 0x",
+    "CALIBRATING GLASS SURFACE / ID 0x",
+    "SYNCING VISUAL CORE / HASH 0x",
+    "BINDING SKIP CONTROL / SIG 0x",
+    "STABILIZING RENDER PASS / REF 0x",
+    "FINALIZING GI RUNTIME / RUN 0x"
 }
-
 renderConnection = RunService.RenderStepped:Connect(function()
-	if not active then return end
-	local now = os.clock()
-	local dt = now - lastTime
-	lastTime = now
-	local elapsed = now - startTime
-	local progress = clamp01(elapsed / LOAD_TIME)
-
-	progressBar.Size = UDim2.fromScale(progress, 1)
-	percentText.Text = tostring(math.floor(progress * 100 + 0.5)) .. "%"
-
-	statusTimer += dt
-	if statusTimer >= 0.32 then
-		statusTimer = 0
-		local index = math.clamp(math.floor(progress * #statusList) + 1, 1, #statusList)
-		statusText.Text = statusList[index] .. randomHex(8)
-	end
-
-	globalWind = math.sin(now * 0.26) * 0.00028
-	for _, snow in ipairs(snowflakes) do
-		local frame = snow.frame
-		snow.y += snow.speed * (dt * 60)
-		snow.x += (snow.drift + globalWind) * (dt * 60)
-		local sway = math.sin(now * snow.swaySpeed + snow.phase) * snow.swayAmount
-		local visualX = snow.x + sway
-		if snow.y > 1.08 then
-			snow.y = -0.08
-			snow.x = math.random()
-			if snow.layerName == "FarSnow" then
-				frame.BackgroundTransparency = math.random(86, 95) / 100
-			elseif snow.layerName == "MidSnow" then
-				frame.BackgroundTransparency = math.random(74, 88) / 100
-			else
-				frame.BackgroundTransparency = math.random(60, 76) / 100
-			end
-		end
-		if visualX < -0.08 then
-			snow.x = 1.08
-		elseif visualX > 1.08 then
-			snow.x = -0.08
-		end
-		frame.Position = UDim2.fromScale(visualX, snow.y)
-		frame.Rotation += snow.rotateSpeed * dt
-	end
-
-	backgroundGradient.Rotation = 22 + math.sin(now * 0.16) * 3
-	cardGradient.Rotation = 118 + math.sin(now * 0.24) * 4
-	statusGradient.Offset = Vector2.new(math.sin(now * 0.7) * 0.06, 0)
-	skipGradient.Offset = Vector2.new(math.sin(now * 0.7) * 0.06, 0)
-	glassMist.BackgroundTransparency = GLASS_MIST_TRANSPARENCY + math.sin(now * 0.85) * 0.012
-	iconWrapGradient.Rotation = 45 + math.sin(now * 0.5) * 6
-	iconRing.Rotation = (now * RING_ROTATION_SPEED) % 360
-	icon.Rotation = 0
-	progressGradient.Offset = Vector2.new(math.sin(now * 1.0) * 0.1, 0)
-	progressShine.Position = UDim2.fromScale((now * 0.66) % 1.35 - 0.18, 0.5)
-
-	local hue = 0.56 + math.sin(now * 0.08) * 0.018
-	cardStroke.Color = Color3.fromHSV(hue, 0.1, 1)
-	iconWrapStroke.Color = Color3.fromHSV(hue, 0.08, 1)
-	iconRingStroke.Color = Color3.fromHSV(hue + 0.02, 0.1, 1)
-	statusStroke.Color = Color3.fromHSV(hue, 0.08, 1)
-	progressBackStroke.Color = Color3.fromHSV(hue, 0.06, 1)
-	skipStroke.Color = Color3.fromHSV(hue, 0.08, 1)
-
-	if progress >= 1 then
-		closeLoading(false)
-	end
+    if not active then return end
+    local now = os.clock()
+    local dt = now - lastTime
+    lastTime = now
+    local progress = clamp01((now - startTime) / LOAD_TIME)
+    progressBar.Size = UDim2.fromScale(progress, 1)
+    percentText.Text = tostring(math.floor(progress * 100 + 0.5)) .. "%"
+    statusTimer = statusTimer + dt
+    if statusTimer >= 0.32 then
+        statusTimer = 0
+        local index = math.clamp(math.floor(progress * #statusList) + 1, 1, #statusList)
+        statusText.Text = statusList[index] .. randomHex(8)
+    end
+    globalWind = math.sin(now * 0.26) * 0.00028
+    for _, snow in ipairs(snowflakes) do
+        local frame = snow.frame
+        snow.y = snow.y + snow.speed * (dt * 60)
+        snow.x = snow.x + (snow.drift + globalWind) * (dt * 60)
+        local sway = math.sin(now * snow.swaySpeed + snow.phase) * snow.swayAmount
+        local visualX = snow.x + sway
+        if snow.y > 1.08 then
+            snow.y = -0.08
+            snow.x = math.random()
+            frame.BackgroundTransparency = math.random(60, 95) / 100
+        end
+        if visualX < -0.08 then snow.x = 1.08
+        elseif visualX > 1.08 then snow.x = -0.08
+        frame.Position = UDim2.fromScale(visualX, snow.y)
+        frame.Rotation = frame.Rotation + snow.rotateSpeed * dt
+    end
+    if progress >= 1 then closeLoading(false) end
 end)
 
---==================================================
--- 阻塞当前线程
---==================================================
-
-if not loadingFinished then
-	loadingFinishedEvent.Event:Wait()
-end
+-- 阻塞等待加载完成
+if not loadingFinished then loadingFinishedEvent.Event:Wait() end
 loadingFinishedEvent:Destroy()
 
 --==================================================
--- ===== 夜脚本菜单 =====
+-- 加载 WindUI 菜单
 --==================================================
 
 local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/WasKKal/-/refs/heads/main/WindQW.lua"))()
-
 local Window = WindUI:CreateWindow({
-    Title = "<font color='#7DD3FC'>夜</font><font color='#FFFFFF'> 脚本</font>",
-    Author = "NIGHT",
-    Folder = "NightScript",
+    Title = "<font color='#7DD3FC'>GI</font><font color='#FFFFFF'> 脚本</font>",
+    Author = "GI",
+    Folder = "GIScript",
     Size = UDim2.fromOffset(530, 430),
     Transparent = false,
     Theme = "Dark",
     SideBarWidth = 140,
     ScrollBarEnabled = true,
+    Background = "rbxassetid://16060333448",
+    BackgroundImageTransparency = 0.15,
 })
-
 Window:EditOpenButton({
-    Title = "夜",
-    Icon = "rbxassetid://4483362748",
-    CornerRadius = UDim.new(16, 16),
-    StrokeThickness = 2,
-    Color = ColorSequence.new(Color3.fromRGB(80,170,255), Color3.fromRGB(150,100,255)),
-    Draggable = true,
+    Title = "GI",
+    CornerRadius = UDim.new(0, 16),
+    StrokeThickness = 0.5
 })
+task.wait(0.1)
+local openBtn = Window.OpenButton
+if openBtn then
+    local oldCorner = openBtn:FindFirstChildOfClass("UICorner")
+    if oldCorner then oldCorner:Destroy() end
+    local newCorner = Instance.new("UICorner")
+    newCorner.CornerRadius = UDim.new(0, 16)
+    newCorner.Parent = openBtn
+end
+Window:Tag({ Title = "稳定版", Radius = 5, Color = Color3.fromHex("#FFB347") })
+Window:SetToggleKey(Enum.KeyCode.F, true)
 
 local function Notify(title, content, duration)
     WindUI:Notify({ Title = title, Content = content, Duration = duration or 2 })
 end
 
+--==================================================
+-- 辅助函数
+--==================================================
+local function getPlayerList()
+    local list = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= player then table.insert(list, p.Name) end
+    end
+    return list
+end
+
 local function GetRoot()
-    local char = game.Players.LocalPlayer.Character
+    local char = player.Character
     if not char then return nil end
     return char:FindFirstChild("HumanoidRootPart")
 end
 
 --==================================================
+-- 创建所有标签
+--==================================================
+local Tabs = {
+    Main = Window:Tab({ Title = "通用", Icon = "house" }),
+    Players = Window:Tab({ Title = "玩家", Icon = "users" }),
+    ESP = Window:Tab({ Title = "透视", Icon = "eye" }),
+    Aim = Window:Tab({ Title = "自瞄", Icon = "crosshair" }),
+    Weapons = Window:Tab({ Title = "武器", Icon = "gun" }),
+    NPC = Window:Tab({ Title = "NPC", Icon = "robot" }),
+    Network = Window:Tab({ Title = "网络", Icon = "server" }),
+    Anim = Window:Tab({ Title = "动画", Icon = "music" }),
+    Settings = Window:Tab({ Title = "设置", Icon = "cog" }),
+    Tools = Window:Tab({ Title = "工具", Icon = "wrench" }),
+}
+
+--==================================================
 -- 通用标签
 --==================================================
-local General = Window:Tab({ Title = "通用", Icon = "house" })
+local Main = Tabs.Main
 
--- 飞行按钮
-General:Section({ Title = "✈️ 飞行" })
-General:Button({ Title = "打开飞行面板", Callback = function()
+Main:Section({ Title = "📋 信息" })
+Main:Label("用户名：" .. player.Name)
+Main:Label("昵称：" .. player.DisplayName)
+Main:Label("UserId：" .. player.UserId)
+Main:Label("账号年龄：" .. player.AccountAge)
+local serverNameLabel = Main:Label("服务器名称：加载中...")
+task.spawn(function()
+    local success, result = pcall(function()
+        return MarketplaceService:GetProductInfo(game.PlaceId).Name
+    end)
+    serverNameLabel.Text = "服务器名称：" .. (success and result or "获取失败")
+end)
+local playerCountLabel = Main:Label("当前玩家数：0")
+task.spawn(function()
+    while true do
+        playerCountLabel.Text = "当前玩家数：" .. #Players:GetPlayers()
+        task.wait(1)
+    end
+end)
+local runtimeLabel = Main:Label("运行时间：0秒")
+local startTime2 = os.clock()
+task.spawn(function()
+    while true do
+        runtimeLabel.Text = "运行时间：" .. math.floor(os.clock() - startTime2) .. "秒"
+        task.wait(1)
+    end
+end)
+
+Main:Section({ Title = "✈️ 飞行" })
+Main:Button({ Title = "打开飞行面板", Callback = function()
     if _G.FlyGUIActive then
         Notify("提示", "飞行面板已打开", 2)
         return
     end
-    
-    pcall(function()
-        loadstring([[
-            local main = Instance.new("ScreenGui")
-            local Frame = Instance.new("Frame")
-            local up = Instance.new("TextButton")
-            local down = Instance.new("TextButton")
-            local onof = Instance.new("TextButton")
-            local TextLabel = Instance.new("TextLabel")
-            local plus = Instance.new("TextButton")
-            local speed = Instance.new("TextLabel")
-            local mine = Instance.new("TextButton")
-            local closebutton = Instance.new("TextButton")
-            local mini = Instance.new("TextButton")
-            local mini2 = Instance.new("TextButton")
+    loadstring([[
+        local main = Instance.new("ScreenGui")
+        local Frame = Instance.new("Frame")
+        local up = Instance.new("TextButton")
+        local down = Instance.new("TextButton")
+        local onof = Instance.new("TextButton")
+        local TextLabel = Instance.new("TextLabel")
+        local plus = Instance.new("TextButton")
+        local speed = Instance.new("TextLabel")
+        local mine = Instance.new("TextButton")
+        local closebutton = Instance.new("TextButton")
+        local mini = Instance.new("TextButton")
+        local mini2 = Instance.new("TextButton")
 
-            main.Name = "main"
-            main.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
-            main.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-            main.ResetOnSpawn = false
-            _G.FlyGUIActive = true
+        main.Name = "main"
+        main.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+        main.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        main.ResetOnSpawn = false
+        _G.FlyGUIActive = true
 
-            Frame.Parent = main
-            Frame.BackgroundColor3 = Color3.fromRGB(163, 255, 137)
-            Frame.BorderColor3 = Color3.fromRGB(103, 221, 213)
-            Frame.Position = UDim2.new(0.100320168, 0, 0.379746825, 0)
-            Frame.Size = UDim2.new(0, 190, 0, 57)
+        Frame.Parent = main
+        Frame.BackgroundColor3 = Color3.fromRGB(163, 255, 137)
+        Frame.BorderColor3 = Color3.fromRGB(103, 221, 213)
+        Frame.Position = UDim2.new(0.100320168, 0, 0.379746825, 0)
+        Frame.Size = UDim2.new(0, 190, 0, 57)
+        Frame.Active = true
+        Frame.Draggable = true
 
-            up.Name = "up"
-            up.Parent = Frame
-            up.BackgroundColor3 = Color3.fromRGB(79, 255, 152)
-            up.Size = UDim2.new(0, 44, 0, 28)
-            up.Font = Enum.Font.SourceSans
-            up.Text = "up"
-            up.TextColor3 = Color3.fromRGB(0, 0, 0)
-            up.TextSize = 14
+        up.Name = "up"
+        up.Parent = Frame
+        up.BackgroundColor3 = Color3.fromRGB(79, 255, 152)
+        up.Size = UDim2.new(0, 44, 0, 28)
+        up.Font = Enum.Font.SourceSans
+        up.Text = "up"
+        up.TextColor3 = Color3.fromRGB(0, 0, 0)
+        up.TextSize = 14
 
-            down.Name = "down"
-            down.Parent = Frame
-            down.BackgroundColor3 = Color3.fromRGB(215, 255, 121)
-            down.Position = UDim2.new(0, 0, 0.491228074, 0)
-            down.Size = UDim2.new(0, 44, 0, 28)
-            down.Font = Enum.Font.SourceSans
-            down.Text = "down"
-            down.TextColor3 = Color3.fromRGB(0, 0, 0)
-            down.TextSize = 14
+        down.Name = "down"
+        down.Parent = Frame
+        down.BackgroundColor3 = Color3.fromRGB(215, 255, 121)
+        down.Position = UDim2.new(0, 0, 0.491228074, 0)
+        down.Size = UDim2.new(0, 44, 0, 28)
+        down.Font = Enum.Font.SourceSans
+        down.Text = "down"
+        down.TextColor3 = Color3.fromRGB(0, 0, 0)
+        down.TextSize = 14
 
-            onof.Name = "onof"
-            onof.Parent = Frame
-            onof.BackgroundColor3 = Color3.fromRGB(255, 249, 74)
-            onof.Position = UDim2.new(0.702823281, 0, 0.491228074, 0)
-            onof.Size = UDim2.new(0, 56, 0, 28)
-            onof.Font = Enum.Font.SourceSans
-            onof.Text = "fly"
-            onof.TextColor3 = Color3.fromRGB(0, 0, 0)
-            onof.TextSize = 14
+        onof.Name = "onof"
+        onof.Parent = Frame
+        onof.BackgroundColor3 = Color3.fromRGB(255, 249, 74)
+        onof.Position = UDim2.new(0.702823281, 0, 0.491228074, 0)
+        onof.Size = UDim2.new(0, 56, 0, 28)
+        onof.Font = Enum.Font.SourceSans
+        onof.Text = "fly"
+        onof.TextColor3 = Color3.fromRGB(0, 0, 0)
+        onof.TextSize = 14
 
-            TextLabel.Parent = Frame
-            TextLabel.BackgroundColor3 = Color3.fromRGB(242, 60, 255)
-            TextLabel.Position = UDim2.new(0.469327301, 0, 0, 0)
-            TextLabel.Size = UDim2.new(0, 100, 0, 28)
-            TextLabel.Font = Enum.Font.SourceSans
-            TextLabel.Text = "Fly GUI V3"
-            TextLabel.TextColor3 = Color3.fromRGB(0, 0, 0)
-            TextLabel.TextScaled = true
-            TextLabel.TextSize = 14
-            TextLabel.TextWrapped = true
+        TextLabel.Parent = Frame
+        TextLabel.BackgroundColor3 = Color3.fromRGB(242, 60, 255)
+        TextLabel.Position = UDim2.new(0.469327301, 0, 0, 0)
+        TextLabel.Size = UDim2.new(0, 100, 0, 28)
+        TextLabel.Font = Enum.Font.SourceSans
+        TextLabel.Text = "Fly GUI V3"
+        TextLabel.TextColor3 = Color3.fromRGB(0, 0, 0)
+        TextLabel.TextScaled = true
+        TextLabel.TextSize = 14
+        TextLabel.TextWrapped = true
 
-            plus.Name = "plus"
-            plus.Parent = Frame
-            plus.BackgroundColor3 = Color3.fromRGB(133, 145, 255)
-            plus.Position = UDim2.new(0.231578946, 0, 0, 0)
-            plus.Size = UDim2.new(0, 45, 0, 28)
-            plus.Font = Enum.Font.SourceSans
-            plus.Text = "+"
-            plus.TextColor3 = Color3.fromRGB(0, 0, 0)
-            plus.TextScaled = true
-            plus.TextSize = 14
-            plus.TextWrapped = true
+        plus.Name = "plus"
+        plus.Parent = Frame
+        plus.BackgroundColor3 = Color3.fromRGB(133, 145, 255)
+        plus.Position = UDim2.new(0.231578946, 0, 0, 0)
+        plus.Size = UDim2.new(0, 45, 0, 28)
+        plus.Font = Enum.Font.SourceSans
+        plus.Text = "+"
+        plus.TextColor3 = Color3.fromRGB(0, 0, 0)
+        plus.TextScaled = true
+        plus.TextSize = 14
+        plus.TextWrapped = true
 
-            speed.Name = "speed"
-            speed.Parent = Frame
-            speed.BackgroundColor3 = Color3.fromRGB(255, 85, 0)
-            speed.Position = UDim2.new(0.468421042, 0, 0.491228074, 0)
-            speed.Size = UDim2.new(0, 44, 0, 28)
-            speed.Font = Enum.Font.SourceSans
-            speed.Text = "1"
-            speed.TextColor3 = Color3.fromRGB(0, 0, 0)
-            speed.TextScaled = true
-            speed.TextSize = 14
-            speed.TextWrapped = true
+        speed.Name = "speed"
+        speed.Parent = Frame
+        speed.BackgroundColor3 = Color3.fromRGB(255, 85, 0)
+        speed.Position = UDim2.new(0.468421042, 0, 0.491228074, 0)
+        speed.Size = UDim2.new(0, 44, 0, 28)
+        speed.Font = Enum.Font.SourceSans
+        speed.Text = "1"
+        speed.TextColor3 = Color3.fromRGB(0, 0, 0)
+        speed.TextScaled = true
+        speed.TextSize = 14
+        speed.TextWrapped = true
 
-            mine.Name = "mine"
-            mine.Parent = Frame
-            mine.BackgroundColor3 = Color3.fromRGB(123, 255, 247)
-            mine.Position = UDim2.new(0.231578946, 0, 0.491228074, 0)
-            mine.Size = UDim2.new(0, 45, 0, 29)
-            mine.Font = Enum.Font.SourceSans
-            mine.Text = "-"
-            mine.TextColor3 = Color3.fromRGB(0, 0, 0)
-            mine.TextScaled = true
-            mine.TextSize = 14
-            mine.TextWrapped = true
+        mine.Name = "mine"
+        mine.Parent = Frame
+        mine.BackgroundColor3 = Color3.fromRGB(123, 255, 247)
+        mine.Position = UDim2.new(0.231578946, 0, 0.491228074, 0)
+        mine.Size = UDim2.new(0, 45, 0, 29)
+        mine.Font = Enum.Font.SourceSans
+        mine.Text = "-"
+        mine.TextColor3 = Color3.fromRGB(0, 0, 0)
+        mine.TextScaled = true
+        mine.TextSize = 14
+        mine.TextWrapped = true
 
-            closebutton.Name = "Close"
-            closebutton.Parent = main.Frame
-            closebutton.BackgroundColor3 = Color3.fromRGB(225, 25, 0)
-            closebutton.Font = "SourceSans"
-            closebutton.Size = UDim2.new(0, 45, 0, 28)
-            closebutton.Text = "X"
-            closebutton.TextSize = 30
-            closebutton.Position =  UDim2.new(0, 0, -1, 27)
+        closebutton.Name = "Close"
+        closebutton.Parent = main.Frame
+        closebutton.BackgroundColor3 = Color3.fromRGB(225, 25, 0)
+        closebutton.Font = "SourceSans"
+        closebutton.Size = UDim2.new(0, 45, 0, 28)
+        closebutton.Text = "X"
+        closebutton.TextSize = 30
+        closebutton.Position =  UDim2.new(0, 0, -1, 27)
 
-            mini.Name = "minimize"
-            mini.Parent = main.Frame
-            mini.BackgroundColor3 = Color3.fromRGB(192, 150, 230)
-            mini.Font = "SourceSans"
-            mini.Size = UDim2.new(0, 45, 0, 28)
-            mini.Text = "T"
-            mini.TextSize = 30
-            mini.Position = UDim2.new(0, 44, -1, 27)
+        mini.Name = "minimize"
+        mini.Parent = main.Frame
+        mini.BackgroundColor3 = Color3.fromRGB(192, 150, 230)
+        mini.Font = "SourceSans"
+        mini.Size = UDim2.new(0, 45, 0, 28)
+        mini.Text = "T"
+        mini.TextSize = 30
+        mini.Position = UDim2.new(0, 44, -1, 27)
 
-            mini2.Name = "minimize2"
-            mini2.Parent = main.Frame
-            mini2.BackgroundColor3 = Color3.fromRGB(192, 150, 230)
-            mini2.Font = "SourceSans"
-            mini2.Size = UDim2.new(0, 45, 0, 28)
-            mini2.Text = "T"
-            mini2.TextSize = 30
-            mini2.Position = UDim2.new(0, 44, -1, 57)
-            mini2.Visible = false
+        mini2.Name = "minimize2"
+        mini2.Parent = main.Frame
+        mini2.BackgroundColor3 = Color3.fromRGB(192, 150, 230)
+        mini2.Font = "SourceSans"
+        mini2.Size = UDim2.new(0, 45, 0, 28)
+        mini2.Text = "T"
+        mini2.TextSize = 30
+        mini2.Position = UDim2.new(0, 44, -1, 57)
+        mini2.Visible = false
 
-            speeds = 1
-            local speaker = game:GetService("Players").LocalPlayer
-            local chr = game.Players.LocalPlayer.Character
-            local hum = chr and chr:FindFirstChildWhichIsA("Humanoid")
-            nowe = false
+        speeds = 1
+        local speaker = game:GetService("Players").LocalPlayer
+        local chr = game.Players.LocalPlayer.Character
+        local hum = chr and chr:FindFirstChildWhichIsA("Humanoid")
+        nowe = false
 
-            game:GetService("StarterGui"):SetCore("SendNotification", { 
-                Title = "Fly GUI V3";
-                Text = "lnjection succeeded";
-                Duration = 3
-            })
+        game:GetService("StarterGui"):SetCore("SendNotification", { 
+            Title = "Fly GUI V3";
+            Text = "lnjection succeeded";
+            Duration = 3
+        })
 
-            Frame.Active = true
-            Frame.Draggable = true
+        onof.MouseButton1Down:connect(function()
+            if nowe == true then
+                nowe = false
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing,true)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown,true)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Flying,true)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Freefall,true)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp,true)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping,true)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Landed,true)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Physics,true)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.PlatformStanding,true)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll,true)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Running,true)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.RunningNoPhysics,true)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated,true)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.StrafingNoPhysics,true)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming,true)
+                speaker.Character.Humanoid:ChangeState(Enum.HumanoidStateType.RunningNoPhysics)
+            else 
+                nowe = true
+                for i = 1, speeds do
+                    spawn(function()
+                        local hb = game:GetService("RunService").Heartbeat
+                        tpwalking = true
+                        local chr = game.Players.LocalPlayer.Character
+                        local hum = chr and chr:FindFirstChildWhichIsA("Humanoid")
+                        while tpwalking and hb:Wait() and chr and hum and hum.Parent do
+                            if hum.MoveDirection.Magnitude > 0 then
+                                chr:TranslateBy(hum.MoveDirection)
+                            end
+                        end
+                    end)
+                end
+                game.Players.LocalPlayer.Character.Animate.Disabled = true
+                local Char = game.Players.LocalPlayer.Character
+                local Hum = Char:FindFirstChildOfClass("Humanoid") or Char:FindFirstChildOfClass("AnimationController")
+                for i,v in next, Hum:GetPlayingAnimationTracks() do
+                    v:AdjustSpeed(0)
+                end
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing,false)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown,false)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Flying,false)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Freefall,false)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp,false)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping,false)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Landed,false)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Physics,false)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.PlatformStanding,false)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll,false)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Running,false)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.RunningNoPhysics,false)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated,false)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.StrafingNoPhysics,false)
+                speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming,false)
+                speaker.Character.Humanoid:ChangeState(Enum.HumanoidStateType.Swimming)
+            end
 
-            onof.MouseButton1Down:connect(function()
+            if game:GetService("Players").LocalPlayer.Character:FindFirstChildOfClass("Humanoid").RigType == Enum.HumanoidRigType.R6 then
+                local plr = game.Players.LocalPlayer
+                local torso = plr.Character.Torso
+                local ctrl = {f = 0, b = 0, l = 0, r = 0}
+                local lastctrl = {f = 0, b = 0, l = 0, r = 0}
+                local maxspeed = 50
+                local speed = 0
+
+                local bg = Instance.new("BodyGyro", torso)
+                bg.P = 9e4
+                bg.maxTorque = Vector3.new(9e9, 9e9, 9e9)
+                bg.cframe = torso.CFrame
+                local bv = Instance.new("BodyVelocity", torso)
+                bv.velocity = Vector3.new(0,0.1,0)
+                bv.maxForce = Vector3.new(9e9, 9e9, 9e9)
                 if nowe == true then
-                    nowe = false
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing,true)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown,true)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Flying,true)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Freefall,true)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp,true)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping,true)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Landed,true)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Physics,true)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.PlatformStanding,true)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll,true)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Running,true)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.RunningNoPhysics,true)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated,true)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.StrafingNoPhysics,true)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming,true)
-                    speaker.Character.Humanoid:ChangeState(Enum.HumanoidStateType.RunningNoPhysics)
-                else 
-                    nowe = true
-                    for i = 1, speeds do
-                        spawn(function()
-                            local hb = game:GetService("RunService").Heartbeat
-                            tpwalking = true
-                            local chr = game.Players.LocalPlayer.Character
-                            local hum = chr and chr:FindFirstChildWhichIsA("Humanoid")
-                            while tpwalking and hb:Wait() and chr and hum and hum.Parent do
-                                if hum.MoveDirection.Magnitude > 0 then
-                                    chr:TranslateBy(hum.MoveDirection)
-                                end
-                            end
-                        end)
-                    end
-                    game.Players.LocalPlayer.Character.Animate.Disabled = true
-                    local Char = game.Players.LocalPlayer.Character
-                    local Hum = Char:FindFirstChildOfClass("Humanoid") or Char:FindFirstChildOfClass("AnimationController")
-                    for i,v in next, Hum:GetPlayingAnimationTracks() do
-                        v:AdjustSpeed(0)
-                    end
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing,false)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown,false)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Flying,false)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Freefall,false)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp,false)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping,false)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Landed,false)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Physics,false)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.PlatformStanding,false)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll,false)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Running,false)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.RunningNoPhysics,false)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated,false)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.StrafingNoPhysics,false)
-                    speaker.Character.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming,false)
-                    speaker.Character.Humanoid:ChangeState(Enum.HumanoidStateType.Swimming)
+                    plr.Character.Humanoid.PlatformStand = true
                 end
-
-                if game:GetService("Players").LocalPlayer.Character:FindFirstChildOfClass("Humanoid").RigType == Enum.HumanoidRigType.R6 then
-                    local plr = game.Players.LocalPlayer
-                    local torso = plr.Character.Torso
-                    local flying = true
-                    local deb = true
-                    local ctrl = {f = 0, b = 0, l = 0, r = 0}
-                    local lastctrl = {f = 0, b = 0, l = 0, r = 0}
-                    local maxspeed = 50
-                    local speed = 0
-
-                    local bg = Instance.new("BodyGyro", torso)
-                    bg.P = 9e4
-                    bg.maxTorque = Vector3.new(9e9, 9e9, 9e9)
-                    bg.cframe = torso.CFrame
-                    local bv = Instance.new("BodyVelocity", torso)
-                    bv.velocity = Vector3.new(0,0.1,0)
-                    bv.maxForce = Vector3.new(9e9, 9e9, 9e9)
-                    if nowe == true then
-                        plr.Character.Humanoid.PlatformStand = true
-                    end
-                    while nowe == true or game:GetService("Players").LocalPlayer.Character.Humanoid.Health == 0 do
-                        game:GetService("RunService").RenderStepped:Wait()
-                        if ctrl.l + ctrl.r ~= 0 or ctrl.f + ctrl.b ~= 0 then
-                            speed = speed+.5+(speed/maxspeed)
-                            if speed > maxspeed then
-                                speed = maxspeed
-                            end
-                        elseif not (ctrl.l + ctrl.r ~= 0 or ctrl.f + ctrl.b ~= 0) and speed ~= 0 then
-                            speed = speed-1
-                            if speed < 0 then
-                                speed = 0
-                            end
+                while nowe == true or game:GetService("Players").LocalPlayer.Character.Humanoid.Health == 0 do
+                    game:GetService("RunService").RenderStepped:Wait()
+                    if ctrl.l + ctrl.r ~= 0 or ctrl.f + ctrl.b ~= 0 then
+                        speed = speed+.5+(speed/maxspeed)
+                        if speed > maxspeed then
+                            speed = maxspeed
                         end
-                        if (ctrl.l + ctrl.r) ~= 0 or (ctrl.f + ctrl.b) ~= 0 then
-                            bv.velocity = ((game.Workspace.CurrentCamera.CoordinateFrame.lookVector * (ctrl.f+ctrl.b)) + ((game.Workspace.CurrentCamera.CoordinateFrame * CFrame.new(ctrl.l+ctrl.r,(ctrl.f+ctrl.b)*.2,0).p) - game.Workspace.CurrentCamera.CoordinateFrame.p))*speed
-                            lastctrl = {f = ctrl.f, b = ctrl.b, l = ctrl.l, r = ctrl.r}
-                        elseif (ctrl.l + ctrl.r) == 0 and (ctrl.f + ctrl.b) == 0 and speed ~= 0 then
-                            bv.velocity = ((game.Workspace.CurrentCamera.CoordinateFrame.lookVector * (lastctrl.f+lastctrl.b)) + ((game.Workspace.CurrentCamera.CoordinateFrame * CFrame.new(lastctrl.l+lastctrl.r,(lastctrl.f+lastctrl.b)*.2,0).p) - game.Workspace.CurrentCamera.CoordinateFrame.p))*speed
-                        else
-                            bv.velocity = Vector3.new(0,0,0)
+                    elseif not (ctrl.l + ctrl.r ~= 0 or ctrl.f + ctrl.b ~= 0) and speed ~= 0 then
+                        speed = speed-1
+                        if speed < 0 then
+                            speed = 0
                         end
-                        bg.cframe = game.Workspace.CurrentCamera.CoordinateFrame * CFrame.Angles(-math.rad((ctrl.f+ctrl.b)*50*speed/maxspeed),0,0)
                     end
-                    ctrl = {f = 0, b = 0, l = 0, r = 0}
-                    lastctrl = {f = 0, b = 0, l = 0, r = 0}
-                    speed = 0
-                    bg:Destroy()
-                    bv:Destroy()
-                    plr.Character.Humanoid.PlatformStand = false
-                    game.Players.LocalPlayer.Character.Animate.Disabled = false
-                    tpwalking = false
-                else
-                    local plr = game.Players.LocalPlayer
-                    local UpperTorso = plr.Character.UpperTorso
-                    local flying = true
-                    local deb = true
-                    local ctrl = {f = 0, b = 0, l = 0, r = 0}
-                    local lastctrl = {f = 0, b = 0, l = 0, r = 0}
-                    local maxspeed = 50
-                    local speed = 0
-
-                    local bg = Instance.new("BodyGyro", UpperTorso)
-                    bg.P = 9e4
-                    bg.maxTorque = Vector3.new(9e9, 9e9, 9e9)
-                    bg.cframe = UpperTorso.CFrame
-                    local bv = Instance.new("BodyVelocity", UpperTorso)
-                    bv.velocity = Vector3.new(0,0.1,0)
-                    bv.maxForce = Vector3.new(9e9, 9e9, 9e9)
-                    if nowe == true then
-                        plr.Character.Humanoid.PlatformStand = true
+                    if (ctrl.l + ctrl.r) ~= 0 or (ctrl.f + ctrl.b) ~= 0 then
+                        bv.velocity = ((game.Workspace.CurrentCamera.CoordinateFrame.lookVector * (ctrl.f+ctrl.b)) + ((game.Workspace.CurrentCamera.CoordinateFrame * CFrame.new(ctrl.l+ctrl.r,(ctrl.f+ctrl.b)*.2,0).p) - game.Workspace.CurrentCamera.CoordinateFrame.p))*speed
+                        lastctrl = {f = ctrl.f, b = ctrl.b, l = ctrl.l, r = ctrl.r}
+                    elseif (ctrl.l + ctrl.r) == 0 and (ctrl.f + ctrl.b) == 0 and speed ~= 0 then
+                        bv.velocity = ((game.Workspace.CurrentCamera.CoordinateFrame.lookVector * (lastctrl.f+lastctrl.b)) + ((game.Workspace.CurrentCamera.CoordinateFrame * CFrame.new(lastctrl.l+lastctrl.r,(lastctrl.f+lastctrl.b)*.2,0).p) - game.Workspace.CurrentCamera.CoordinateFrame.p))*speed
+                    else
+                        bv.velocity = Vector3.new(0,0,0)
                     end
-                    while nowe == true or game:GetService("Players").LocalPlayer.Character.Humanoid.Health == 0 do
-                        wait()
-                        if ctrl.l + ctrl.r ~= 0 or ctrl.f + ctrl.b ~= 0 then
-                            speed = speed+.5+(speed/maxspeed)
-                            if speed > maxspeed then
-                                speed = maxspeed
-                            end
-                        elseif not (ctrl.l + ctrl.r ~= 0 or ctrl.f + ctrl.b ~= 0) and speed ~= 0 then
-                            speed = speed-1
-                            if speed < 0 then
-                                speed = 0
-                            end
-                        end
-                        if (ctrl.l + ctrl.r) ~= 0 or (ctrl.f + ctrl.b) ~= 0 then
-                            bv.velocity = ((game.Workspace.CurrentCamera.CoordinateFrame.lookVector * (ctrl.f+ctrl.b)) + ((game.Workspace.CurrentCamera.CoordinateFrame * CFrame.new(ctrl.l+ctrl.r,(ctrl.f+ctrl.b)*.2,0).p) - game.Workspace.CurrentCamera.CoordinateFrame.p))*speed
-                            lastctrl = {f = ctrl.f, b = ctrl.b, l = ctrl.l, r = ctrl.r}
-                        elseif (ctrl.l + ctrl.r) == 0 and (ctrl.f + ctrl.b) == 0 and speed ~= 0 then
-                            bv.velocity = ((game.Workspace.CurrentCamera.CoordinateFrame.lookVector * (lastctrl.f+lastctrl.b)) + ((game.Workspace.CurrentCamera.CoordinateFrame * CFrame.new(lastctrl.l+lastctrl.r,(lastctrl.f+lastctrl.b)*.2,0).p) - game.Workspace.CurrentCamera.CoordinateFrame.p))*speed
-                        else
-                            bv.velocity = Vector3.new(0,0,0)
-                        end
-                        bg.cframe = game.Workspace.CurrentCamera.CoordinateFrame * CFrame.Angles(-math.rad((ctrl.f+ctrl.b)*50*speed/maxspeed),0,0)
-                    end
-                    ctrl = {f = 0, b = 0, l = 0, r = 0}
-                    lastctrl = {f = 0, b = 0, l = 0, r = 0}
-                    speed = 0
-                    bg:Destroy()
-                    bv:Destroy()
-                    plr.Character.Humanoid.PlatformStand = false
-                    game.Players.LocalPlayer.Character.Animate.Disabled = false
-                    tpwalking = false
+                    bg.cframe = game.Workspace.CurrentCamera.CoordinateFrame * CFrame.Angles(-math.rad((ctrl.f+ctrl.b)*50*speed/maxspeed),0,0)
                 end
-            end)
-
-            local tis
-            up.MouseButton1Down:connect(function()
-                tis = up.MouseEnter:connect(function()
-                    while tis do
-                        wait()
-                        game.Players.LocalPlayer.Character.HumanoidRootPart.CFrame = game.Players.LocalPlayer.Character.HumanoidRootPart.CFrame * CFrame.new(0,1,0)
-                    end
-                end)
-            end)
-            up.MouseLeave:connect(function()
-                if tis then
-                    tis:Disconnect()
-                    tis = nil
-                end
-            end)
-
-            local dis
-            down.MouseButton1Down:connect(function()
-                dis = down.MouseEnter:connect(function()
-                    while dis do
-                        wait()
-                        game.Players.LocalPlayer.Character.HumanoidRootPart.CFrame = game.Players.LocalPlayer.Character.HumanoidRootPart.CFrame * CFrame.new(0,-1,0)
-                    end
-                end)
-            end)
-            down.MouseLeave:connect(function()
-                if dis then
-                    dis:Disconnect()
-                    dis = nil
-                end
-            end)
-
-            game:GetService("Players").LocalPlayer.CharacterAdded:Connect(function(char)
-                wait(0.7)
-                game.Players.LocalPlayer.Character.Humanoid.PlatformStand = false
+                ctrl = {f = 0, b = 0, l = 0, r = 0}
+                lastctrl = {f = 0, b = 0, l = 0, r = 0}
+                speed = 0
+                bg:Destroy()
+                bv:Destroy()
+                plr.Character.Humanoid.PlatformStand = false
                 game.Players.LocalPlayer.Character.Animate.Disabled = false
-            end)
+                tpwalking = false
+            else
+                local plr = game.Players.LocalPlayer
+                local UpperTorso = plr.Character.UpperTorso
+                local ctrl = {f = 0, b = 0, l = 0, r = 0}
+                local lastctrl = {f = 0, b = 0, l = 0, r = 0}
+                local maxspeed = 50
+                local speed = 0
 
-            plus.MouseButton1Down:connect(function()
-                speeds = speeds + 1
+                local bg = Instance.new("BodyGyro", UpperTorso)
+                bg.P = 9e4
+                bg.maxTorque = Vector3.new(9e9, 9e9, 9e9)
+                bg.cframe = UpperTorso.CFrame
+                local bv = Instance.new("BodyVelocity", UpperTorso)
+                bv.velocity = Vector3.new(0,0.1,0)
+                bv.maxForce = Vector3.new(9e9, 9e9, 9e9)
+                if nowe == true then
+                    plr.Character.Humanoid.PlatformStand = true
+                end
+                while nowe == true or game:GetService("Players").LocalPlayer.Character.Humanoid.Health == 0 do
+                    wait()
+                    if ctrl.l + ctrl.r ~= 0 or ctrl.f + ctrl.b ~= 0 then
+                        speed = speed+.5+(speed/maxspeed)
+                        if speed > maxspeed then
+                            speed = maxspeed
+                        end
+                    elseif not (ctrl.l + ctrl.r ~= 0 or ctrl.f + ctrl.b ~= 0) and speed ~= 0 then
+                        speed = speed-1
+                        if speed < 0 then
+                            speed = 0
+                        end
+                    end
+                    if (ctrl.l + ctrl.r) ~= 0 or (ctrl.f + ctrl.b) ~= 0 then
+                        bv.velocity = ((game.Workspace.CurrentCamera.CoordinateFrame.lookVector * (ctrl.f+ctrl.b)) + ((game.Workspace.CurrentCamera.CoordinateFrame * CFrame.new(ctrl.l+ctrl.r,(ctrl.f+ctrl.b)*.2,0).p) - game.Workspace.CurrentCamera.CoordinateFrame.p))*speed
+                        lastctrl = {f = ctrl.f, b = ctrl.b, l = ctrl.l, r = ctrl.r}
+                    elseif (ctrl.l + ctrl.r) == 0 and (ctrl.f + ctrl.b) == 0 and speed ~= 0 then
+                        bv.velocity = ((game.Workspace.CurrentCamera.CoordinateFrame.lookVector * (lastctrl.f+lastctrl.b)) + ((game.Workspace.CurrentCamera.CoordinateFrame * CFrame.new(lastctrl.l+lastctrl.r,(lastctrl.f+lastctrl.b)*.2,0).p) - game.Workspace.CurrentCamera.CoordinateFrame.p))*speed
+                    else
+                        bv.velocity = Vector3.new(0,0,0)
+                    end
+                    bg.cframe = game.Workspace.CurrentCamera.CoordinateFrame * CFrame.Angles(-math.rad((ctrl.f+ctrl.b)*50*speed/maxspeed),0,0)
+                end
+                ctrl = {f = 0, b = 0, l = 0, r = 0}
+                lastctrl = {f = 0, b = 0, l = 0, r = 0}
+                speed = 0
+                bg:Destroy()
+                bv:Destroy()
+                plr.Character.Humanoid.PlatformStand = false
+                game.Players.LocalPlayer.Character.Animate.Disabled = false
+                tpwalking = false
+            end
+        end)
+
+        local tis
+        up.MouseButton1Down:connect(function()
+            tis = up.MouseEnter:connect(function()
+                while tis do
+                    wait()
+                    game.Players.LocalPlayer.Character.HumanoidRootPart.CFrame = game.Players.LocalPlayer.Character.HumanoidRootPart.CFrame * CFrame.new(0,1,0)
+                end
+            end)
+        end)
+        up.MouseLeave:connect(function()
+            if tis then
+                tis:Disconnect()
+                tis = nil
+            end
+        end)
+
+        local dis
+        down.MouseButton1Down:connect(function()
+            dis = down.MouseEnter:connect(function()
+                while dis do
+                    wait()
+                    game.Players.LocalPlayer.Character.HumanoidRootPart.CFrame = game.Players.LocalPlayer.Character.HumanoidRootPart.CFrame * CFrame.new(0,-1,0)
+                end
+            end)
+        end)
+        down.MouseLeave:connect(function()
+            if dis then
+                dis:Disconnect()
+                dis = nil
+            end
+        end)
+
+        game:GetService("Players").LocalPlayer.CharacterAdded:Connect(function(char)
+            wait(0.7)
+            game.Players.LocalPlayer.Character.Humanoid.PlatformStand = false
+            game.Players.LocalPlayer.Character.Animate.Disabled = false
+        end)
+
+        plus.MouseButton1Down:connect(function()
+            speeds = speeds + 1
+            speed.Text = speeds
+            if nowe == true then
+                tpwalking = false
+                for i = 1, speeds do
+                    spawn(function()
+                        local hb = game:GetService("RunService").Heartbeat
+                        tpwalking = true
+                        local chr = game.Players.LocalPlayer.Character
+                        local hum = chr and chr:FindFirstChildWhichIsA("Humanoid")
+                        while tpwalking and hb:Wait() and chr and hum and hum.Parent do
+                            if hum.MoveDirection.Magnitude > 0 then
+                                chr:TranslateBy(hum.MoveDirection)
+                            end
+                        end
+                    end)
+                end
+            end
+        end)
+        mine.MouseButton1Down:connect(function()
+            if speeds == 1 then
+                speed.Text = 'flyno1'
+                wait(1)
+                speed.Text = speeds
+            else
+                speeds = speeds - 1
                 speed.Text = speeds
                 if nowe == true then
                     tpwalking = false
@@ -1315,153 +988,300 @@ General:Button({ Title = "打开飞行面板", Callback = function()
                         end)
                     end
                 end
-            end)
-            mine.MouseButton1Down:connect(function()
-                if speeds == 1 then
-                    speed.Text = 'flyno1'
-                    wait(1)
-                    speed.Text = speeds
-                else
-                    speeds = speeds - 1
-                    speed.Text = speeds
-                    if nowe == true then
-                        tpwalking = false
-                        for i = 1, speeds do
-                            spawn(function()
-                                local hb = game:GetService("RunService").Heartbeat
-                                tpwalking = true
-                                local chr = game.Players.LocalPlayer.Character
-                                local hum = chr and chr:FindFirstChildWhichIsA("Humanoid")
-                                while tpwalking and hb:Wait() and chr and hum and hum.Parent do
-                                    if hum.MoveDirection.Magnitude > 0 then
-                                        chr:TranslateBy(hum.MoveDirection)
-                                    end
-                                end
-                            end)
-                        end
-                    end
-                end
-            end)
+            end
+        end)
 
-            closebutton.MouseButton1Click:Connect(function()
-                _G.FlyGUIActive = false
-                main:Destroy()
-            end)
+        closebutton.MouseButton1Click:Connect(function()
+            _G.FlyGUIActive = false
+            main:Destroy()
+        end)
 
-            mini.MouseButton1Click:Connect(function()
-                up.Visible = false
-                down.Visible = false
-                onof.Visible = false
-                plus.Visible = false
-                speed.Visible = false
-                mine.Visible = false
-                mini.Visible = false
-                mini2.Visible = true
-                main.Frame.BackgroundTransparency = 1
-                closebutton.Position =  UDim2.new(0, 0, -1, 57)
-            end)
+        mini.MouseButton1Click:Connect(function()
+            up.Visible = false
+            down.Visible = false
+            onof.Visible = false
+            plus.Visible = false
+            speed.Visible = false
+            mine.Visible = false
+            mini.Visible = false
+            mini2.Visible = true
+            main.Frame.BackgroundTransparency = 1
+            closebutton.Position =  UDim2.new(0, 0, -1, 57)
+        end)
 
-            mini2.MouseButton1Click:Connect(function()
-                up.Visible = true
-                down.Visible = true
-                onof.Visible = true
-                plus.Visible = true
-                speed.Visible = true
-                mine.Visible = true
-                mini.Visible = true
-                mini2.Visible = false
-                main.Frame.BackgroundTransparency = 0 
-                closebutton.Position =  UDim2.new(0, 0, -1, 27)
-            end)
-        ]])()
-        Notify("飞行", "飞行面板已打开", 2)
-    end)
+        mini2.MouseButton1Click:Connect(function()
+            up.Visible = true
+            down.Visible = true
+            onof.Visible = true
+            plus.Visible = true
+            speed.Visible = true
+            mine.Visible = true
+            mini.Visible = true
+            mini2.Visible = false
+            main.Frame.BackgroundTransparency = 0 
+            closebutton.Position =  UDim2.new(0, 0, -1, 27)
+        end)
+    ]])()
+
+    Notify("飞行", "飞行面板已打开", 2)
 end })
 
--- 基础功能
-General:Section({ Title = "基础功能" })
-
--- TPWalk
+Main:Section({ Title = "🚶 TPWalk" })
 local TPWalkEnabled = false
-General:Toggle({ Title = "TPWalk 移速", Default = false, Callback = function(v) TPWalkEnabled = v end })
-
--- 自动跳跃
-local AutoJumpEnabled = false
-General:Toggle({ Title = "自动跳跃", Default = false, Callback = function(v) AutoJumpEnabled = v end })
-
--- 无限跳跃
-local InfiniteJumpEnabled = false
-General:Toggle({ Title = "无限跳跃", Default = false, Callback = function(v) InfiniteJumpEnabled = v end })
-
---==================================================
--- 传送标签
---==================================================
-local Teleport = Window:Tab({ Title = "传送", Icon = "map-pin" })
-
-Teleport:Section({ Title = "地标系统" })
-local Landmarks = {}
-local LandmarkDropdown = nil
-local SelectedLandmark = nil
-
-Teleport:Input({ 
-    Title = "地标名称", 
-    Placeholder = "输入地标名称", 
-    Callback = function(v) _G.LastLandmarkName = v end 
-})
-
-Teleport:Button({ Title = "保存当前位置为地标", Callback = function()
-    local root = GetRoot()
-    if not root then 
-        Notify("错误", "找不到位置", 2)
-        return 
-    end
-    local name = _G.LastLandmarkName or "地标 #" .. tostring(#Landmarks + 1)
-    if Landmarks[name] then
-        Landmarks[name] = { CFrame = root.CFrame }
-        Notify("地标更新", "已更新地标: " .. name, 2)
-    else
-        Landmarks[name] = { CFrame = root.CFrame }
-        Notify("地标保存", "已保存地标: " .. name, 2)
-    end
-    RefreshLandmarkList()
-    _G.LastLandmarkName = ""
-end })
-
-LandmarkDropdown = Teleport:Dropdown({ 
-    Title = "选择地标", 
-    Options = {}, 
-    Callback = function(v) SelectedLandmark = v end 
-})
-
-Teleport:Button({ Title = "传送到地标", Callback = function()
-    if not SelectedLandmark or not Landmarks[SelectedLandmark] then
-        Notify("错误", "请先选择一个地标", 2)
-        return
-    end
-    local root = GetRoot()
-    if not root then return end
-    root.CFrame = Landmarks[SelectedLandmark].CFrame
-    Notify("传送", "已传送到: " .. SelectedLandmark, 2)
-end })
-
-Teleport:Button({ Title = "删除地标", Callback = function()
-    if not SelectedLandmark or not Landmarks[SelectedLandmark] then
-        Notify("错误", "请先选择一个地标", 2)
-        return
-    end
-    Landmarks[SelectedLandmark] = nil
-    Notify("删除", "已删除地标: " .. SelectedLandmark, 2)
-    RefreshLandmarkList()
-end })
-
-local function RefreshLandmarkList()
-    if not LandmarkDropdown then return end
-    local list = {}
-    for name, _ in pairs(Landmarks) do table.insert(list, name) end
-    LandmarkDropdown:Refresh(list)
+local TPWalkSpeed = 16
+local TPWalkConnection = nil
+local origWalkSpeed = 16
+local function AdvancedTPWalk()
+    if TPWalkConnection then TPWalkConnection:Disconnect() end
+    local char = player.Character
+    if not char then return end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not root or not hum then return end
+    origWalkSpeed = hum.WalkSpeed
+    TPWalkConnection = RunService.Heartbeat:Connect(function()
+        if not TPWalkEnabled then
+            if hum then hum.WalkSpeed = origWalkSpeed end
+            return
+        end
+        local char = player.Character
+        if not char then return end
+        local root = char:FindFirstChild("HumanoidRootPart")
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not root or not hum then return end
+        if hum.WalkSpeed ~= origWalkSpeed then hum.WalkSpeed = origWalkSpeed end
+        local moveDir = hum.MoveDirection
+        if moveDir.Magnitude > 0 then
+            local speed = TPWalkSpeed * 0.06
+            local params = RaycastParams.new()
+            params.FilterDescendantsInstances = {char}
+            params.FilterType = Enum.RaycastFilterType.Blacklist
+            local result = workspace:Raycast(root.Position + Vector3.new(0, 0.5, 0), Vector3.new(0, -1.5, 0), params)
+            local yOffset = 0
+            if result then yOffset = result.Position.Y + 0.5 - root.Position.Y end
+            root.CFrame = root.CFrame + (moveDir * speed) + Vector3.new(0, yOffset, 0)
+            hum.WalkSpeed = 16
+        else
+            hum.WalkSpeed = origWalkSpeed
+        end
+    end)
 end
+Main:Toggle({ Title = "开启 TPWalk 高级绕过", Default = false, Callback = function(v)
+    TPWalkEnabled = v
+    if v then AdvancedTPWalk() else
+        if TPWalkConnection then TPWalkConnection:Disconnect() end
+        local char = player.Character
+        if char then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then hum.WalkSpeed = origWalkSpeed end
+        end
+    end
+end })
+Main:Slider({ Title = "TP 速度", Step = 1, Value = { Min = 1, Max = 100, Default = 16 }, Callback = function(v) TPWalkSpeed = tonumber(v) or 16 end })
 
-task.wait(0.5)
-RefreshLandmarkList()
+Main:Section({ Title = "🎮 玩家设置" })
+Main:Slider({ Title = "移动速度", Step = 1, Value = { Min = 0, Max = 500, Default = 16 }, Callback = function(v)
+    local char = player.Character
+    if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then hum.WalkSpeed = v end
+    end
+end })
+Main:Toggle({ Title = "无限跳跃", Default = false, Callback = function(v)
+    _G.InfiniteJump = v
+    if not v then
+        local char = player.Character
+        if char then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true) end
+        end
+    end
+end })
+UserInputService.JumpRequest:Connect(function()
+    if _G.InfiniteJump then
+        local char = player.Character
+        if char then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+        end
+    end
+end)
+Main:Slider({ Title = "跳跃高度", Step = 1, Value = { Min = 0, Max = 200, Default = 0 }, Callback = function(v)
+    local char = player.Character
+    if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then hum.JumpPower = v end
+    end
+end })
+Main:Slider({ Title = "视野范围", Step = 1, Value = { Min = 1, Max = 120, Default = 70 }, Callback = function(v)
+    Camera.FieldOfView = v
+end })
+Main:Toggle({ Title = "无坠落伤害", Default = false, Callback = function(v)
+    _G.NoFallDamage = v
+    local char = player.Character
+    if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, not v) end
+    end
+end })
+Main:Slider({ Title = "重力", Step = 1, Value = { Min = 0, Max = 500, Default = 196.2 }, Callback = function(v)
+    workspace.Gravity = v
+end })
 
-Notify("夜脚本", "加载完成，欢迎使用！", 3)
+--==================================================
+-- 玩家标签
+--==================================================
+local PlayersTab = Tabs.Players
+
+PlayersTab:Section({ Title = "👥 玩家传送" })
+local selectedPlayer = nil
+local playerDropdown = PlayersTab:Dropdown({ Title = "选择玩家", Options = getPlayerList(), Callback = function(v) selectedPlayer = v end })
+Players:PlayerAdded:Connect(function() playerDropdown:Refresh(getPlayerList()) end)
+Players:PlayerRemoving:Connect(function() playerDropdown:Refresh(getPlayerList()) end)
+
+PlayersTab:Button({ Title = "传送到玩家", Callback = function()
+    if not selectedPlayer then Notify("错误", "请选择玩家", 2) return end
+    local target = Players:FindFirstChild(selectedPlayer)
+    if target and target.Character then
+        local root = GetRoot()
+        if root then root.CFrame = target.Character:GetPivot() end
+    end
+end })
+
+PlayersTab:Button({ Title = "把玩家传送到我", Callback = function()
+    if not selectedPlayer then Notify("错误", "请选择玩家", 2) return end
+    local target = Players:FindFirstChild(selectedPlayer)
+    if target and target.Character then
+        local root = GetRoot()
+        if root then target.Character:PivotTo(root.CFrame) end
+    end
+end })
+
+PlayersTab:Button({ Title = "传送到玩家背后", Callback = function()
+    if not selectedPlayer then Notify("错误", "请选择玩家", 2) return end
+    local target = Players:FindFirstChild(selectedPlayer)
+    if target and target.Character then
+        local tr = target.Character:FindFirstChild("HumanoidRootPart")
+        local root = GetRoot()
+        if tr and root then
+            root.CFrame = tr.CFrame * CFrame.new(0, 0, 3)
+        end
+    end
+end })
+
+-- 持续跟随
+local followConnection = nil
+local followEnabled = false
+PlayersTab:Toggle({ Title = "持续跟随玩家", Default = false, Callback = function(v)
+    followEnabled = v
+    if followConnection then followConnection:Disconnect() end
+    if v and selectedPlayer then
+        local target = Players:FindFirstChild(selectedPlayer)
+        followConnection = RunService.Heartbeat:Connect(function()
+            if not followEnabled or not target then return end
+            if target and target.Character then
+                local tr = target.Character:FindFirstChild("HumanoidRootPart")
+                local root = GetRoot()
+                if tr and root then
+                    root.CFrame = tr.CFrame * CFrame.new(0, 0, 3)
+                end
+            end
+        end)
+    end
+end })
+
+PlayersTab:Section({ Title = "💀 飞升" })
+PlayersTab:Button({ Title = "飞升玩家", Callback = function()
+    if not selectedPlayer then Notify("错误", "请选择玩家", 2) return end
+    local target = Players:FindFirstChild(selectedPlayer)
+    if target and target.Character then
+        local hrp = target.Character:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            hrp.Velocity = Vector3.new(0, 1000000, 0)
+        end
+    end
+end })
+
+PlayersTab:Button({ Title = "定身玩家", Callback = function()
+    if not selectedPlayer then Notify("错误", "请选择玩家", 2) return end
+    local target = Players:FindFirstChild(selectedPlayer)
+    if target and target.Character then
+        local hrp = target.Character:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            hrp.Velocity = Vector3.zero
+            hrp.AssemblyLinearVelocity = Vector3.zero
+        end
+    end
+end })
+
+PlayersTab:Section({ Title = "👀 镜头" })
+PlayersTab:Toggle({ Title = "镜头跟随玩家", Default = false, Callback = function(v)
+    if v and selectedPlayer then
+        local target = Players:FindFirstChild(selectedPlayer)
+        if target and target.Character then
+            local hum = target.Character:FindFirstChildOfClass("Humanoid")
+            if hum then Camera.CameraSubject = hum end
+        end
+    else
+        local char = player.Character
+        if char then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then Camera.CameraSubject = hum end
+        end
+    end
+end })
+
+--==================================================
+-- 工具标签
+--==================================================
+local Tools = Tabs.Tools
+
+Tools:Section({ Title = "🔧 常用工具" })
+Tools:Button({ Title = "Infinite Yield", Callback = function()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))()
+end })
+Tools:Button({ Title = "CMD-X", Callback = function()
+    loadstring(game:HttpGet("https://glot.io/snippets/gzrux646yj/raw/main.ts"))()
+end })
+Tools:Button({ Title = "Nameless Admin", Callback = function()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/FilteringEnabled/NamelessAdmin/main/Source"))()
+end })
+Tools:Button({ Title = "Dex Explorer", Callback = function()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/Xingtaiduan/Script/refs/heads/main/Tools/DexMobile.lua"))()
+end })
+Tools:Button({ Title = "Simple Spy", Callback = function()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/Xingtaiduan/Script/refs/heads/main/Tools/SimpleSpy.lua"))()
+end })
+Tools:Button({ Title = "重新加入", Callback = function()
+    TeleportService:Teleport(game.PlaceId, player)
+end })
+Tools:Button({ Title = "绕过闲置", Callback = function()
+    for _, conn in ipairs(getconnections(player.Idled)) do
+        if conn.Disable then conn:Disable() elseif conn.Disconnect then conn:Disconnect() end
+    end
+end })
+Tools:Button({ Title = "解锁FPS", Callback = function()
+    setfpscap(120)
+end })
+Tools:Button({ Title = "高画质", Callback = function()
+    Lighting.Brightness = 2
+    Lighting.Ambient = Color3.fromRGB(255, 255, 255)
+end })
+Tools:Button({ Title = "图形设置", Callback = function()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/MZEEN2424/Graphics/main/Graphics.xml"))()
+end })
+Tools:Toggle({ Title = "全亮", Default = false, Callback = function(v)
+    Lighting.Ambient = v and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(0, 0, 0)
+end })
+Tools:Toggle({ Title = "去雾", Default = false, Callback = function(v)
+    Lighting.FogEnd = v and 100000 or 100000
+end })
+Tools:Toggle({ Title = "无阴影", Default = false, Callback = function(v)
+    Lighting.GlobalShadows = not v
+end })
+
+--==================================================
+-- 最后启动
+--==================================================
+Window:SelectTab(1)
+Notify("GI", "全部功能加载完成", 3)
